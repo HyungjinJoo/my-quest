@@ -90,9 +90,9 @@ const take = (list, from, n) => Array.from({length: n}, (_, i) => list[(from + i
 
 // 과목마다 가는 곳. ground 는 배경 번호(1 숲, 2 바닷가, 3 동굴, 4 구름성)
 export const PLACE = {
-  han: {name: '한글 숲', sign: '가 나', title: '한글 방', second: 'story', ground: 1},
-  num: {name: '숫자 동굴', sign: '1 2 3', title: '숫자 방', second: 'think', ground: 3},
-  eng: {name: '영어 바다', sign: 'A B C', title: '영어 방', second: 'say', ground: 2}
+  han: {name: '한글 숲', sign: '한글', title: '한글 방', second: 'story', ground: 1},
+  num: {name: '숫자 동굴', sign: '숫자', title: '숫자 방', second: 'think', ground: 3},
+  eng: {name: '영어 바다', sign: '영어', title: '영어 방', second: 'say', ground: 2}
 };
 const CASTLE = {name: '구름성', ground: 4}; // 다섯 번째 퀘스트마다 대장 도깨비가 기다린다
 
@@ -135,6 +135,6 @@ export function buildSession(data, state, subject) {
     {key: 'story', title: '이야기 방', sign: '📖', story: info.story, questions: info.story.quiz.map(q => ({type: 'pick', answer: q.options[0], options: shuffle(q.options, rng), say: [q.say]}))},
     {key: 'say', title: '말하기 방', sign: '🎤', questions: info.say.map(t => ({type: 'say', text: t, say: ['잘 듣고 따라 말해 봐.', t]}))},
     boss(questions)]};
-  const second = {key: place.second, title: subject === 'num' ? '생각 방' : '별 방', sign: subject === 'num' ? '● ■ ●' : '★', questions: questions.slice(3)};
+  const second = {key: place.second, title: subject === 'num' ? '생각 방' : '별 방', sign: subject === 'num' ? '생각' : '★', questions: questions.slice(3)};
   return {...base, rooms: [{key: subject, title: place.title, sign: place.sign, questions: questions.slice(0, 3)}, slot === 5 && !feast ? boss(second.questions) : second]};
 }
