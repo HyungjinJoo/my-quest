@@ -17,6 +17,8 @@ export function shuffle(list, rng) {
 const COUNT = ['영', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
 const READ = ['영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구', '십'];
 const en = t => ({t, lang: 'en-US'});
+// 글자 소리는 다른 말에 묻히지 않게 따로 떼어 천천히 읽는다
+const slow = t => ({t: `${t}.`, slow: true}), twice = t => [slow(t), slow(t)];
 
 // 배운 순서대로 늘어놓은 모든 낱말과 글자. 보기의 오답은 먼저 배운 것에서 고른다
 const pool = (data, kind) => [...new Set(data.weeks.flatMap(w => kind === 'eng' ? w.eng : kind === 'words' ? w.han.words.map(x => x[0]) : w.han[kind]))];
@@ -66,17 +68,17 @@ export function question(data, id, {choices = 3, rng, week = 1, mode} = {}) {
   const kind = kindOf(data, key);
   if (kind === 'letters') {
     const [name, sound] = data.letters[key], vowel = JUNG.includes(key);
-    if (mode === 'trace') return {...q, type: 'trace', glyph: key, say: [vowel ? `${name}! 손가락으로 따라 써 봐.` : `${josa(name, '이야', '야')}. ${sound}, ${sound}. 손가락으로 따라 써 봐.`]};
-    return {...q, type: 'pick', hide: true, answer: key, options: options(key, pool(data, kind), choices, rng, week, data, kind), say: [`${josa(name, '을', '를')} 찾아봐.`]};
+    if (mode === 'trace') return {...q, type: 'trace', glyph: key, say: [...(vowel ? [] : [`${josa(name, '이야', '야')}.`]), ...twice(sound), '손가락으로 따라 써 봐.']};
+    return {...q, type: 'pick', hide: true, answer: key, options: options(key, pool(data, kind), choices, rng, week, data, kind), say: vowel ? [...twice(sound), '이 글자를 찾아봐.'] : [`${josa(name, '을', '를')} 찾아봐.`]};
   }
   if (mode === 'merge') {
     const parts = kind === 'syllables' ? jamo(key) : [...key];
     if (parts.length > 1) return {...q, type: 'merge', parts, stack: kind === 'syllables' && 'ㅗㅜ'.includes(parts[1]), result: key, pic: kind === 'words' ? picture(data, key) : '',
-      cards: shuffle(parts.map((face, slot) => ({face, slot})), rng), say: [kind === 'syllables' ? '글자 두 개를 붙여서 소리를 만들어 볼까?' : '글자를 차례대로 붙여서 낱말을 만들어 볼까?'], tell: [`${key}!`]};
+      cards: shuffle(parts.map((face, slot) => ({face, slot, sound: slow(kind === 'syllables' ? data.letters[face][1] : face)})), rng), say: [kind === 'syllables' ? '글자 두 개를 붙여서 소리를 만들어 볼까?' : '글자를 차례대로 붙여서 낱말을 만들어 볼까?'], tell: twice(key)};
   }
   const opts = options(key, pool(data, kind), choices, rng, week, data, kind);
-  if (kind === 'words' && rng() < .5) return {...q, type: 'pick', show: key, answer: picture(data, key), options: opts.map(w => picture(data, w)), say: [`${key}. 그림을 찾아봐.`], hide: true};
-  return {...q, type: 'pick', hide: true, answer: key, options: opts, say: [`${key}. 이 글자를 찾아봐.`]};
+  if (kind === 'words' && rng() < .5) return {...q, type: 'pick', show: key, answer: picture(data, key), options: opts.map(w => picture(data, w)), say: [...twice(key), '그림을 찾아봐.'], hide: true};
+  return {...q, type: 'pick', hide: true, answer: key, options: opts, say: [...twice(key), '이 글자를 찾아봐.']};
 }
 
 export const idsOf = (data, area, week) => {

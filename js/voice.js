@@ -18,11 +18,19 @@ export function hush() {
   player.pause(); try { audio?.stop(); } catch { /* 이미 끝난 소리 */ }
 }
 
-function utter(text, lang) {
+// 기기에 있는 목소리 중 가장 자연스러운 것을 고른다. 아이폰·아이패드·맥은 로봇 같은 목소리(Eloquence)와 장난 목소리가 목록 앞에 올 수 있다
+const ROBOT = /eloquence|speech\.synthesis\.voice|espeak|\b(eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley)\b|할머니|할아버지/i;
+const quality = v => { const s = `${v.voiceURI ?? ''} ${v.name ?? ''}`; return ROBOT.test(s) ? 0 : /super-compact/i.test(s) ? 1 : /premium|프리미엄|natural/i.test(s) ? 4 : /enhanced|고품질|향상/i.test(s) ? 3 : 2; };
+export function bestVoice(voices, lang) {
+  // 안드로이드는 ko_KR 처럼 밑줄로 적는다. 품질이 같으면 기기가 먼저 준 것을 쓴다
+  return voices.filter(v => v.lang.replace('_', '-') === lang).reduce((best, v) => !best || quality(v) > quality(best) ? v : best, null);
+}
+
+function utter(text, lang, slow) {
   return new Promise(done => {
     const u = now = new SpeechSynthesisUtterance(text); // 변수에 잡아 두지 않으면 말하는 도중에 지워지는 기기가 있다
-    u.lang = lang; u.rate = lang === 'ko-KR' ? .92 : .8; u.pitch = 1.15;
-    const v = speechSynthesis.getVoices().find(x => x.lang.replace('_', '-') === lang); if (v) u.voice = v;
+    u.lang = lang; u.rate = slow ? .6 : lang === 'ko-KR' ? .92 : .8; u.pitch = 1.15;
+    const v = bestVoice(speechSynthesis.getVoices(), lang); if (v) u.voice = v;
     u.onstart = () => { started = true; };
     u.onend = () => { started = true; done(); }; // 시작 신호 없이 끝 신호만 보내는 브라우저도 있다
     u.onerror = done;
@@ -32,15 +40,15 @@ function utter(text, lang) {
 }
 const playFile = src => new Promise(done => { player.src = src; player.onended = player.onerror = done; player.play().catch(done); });
 
-// parts: '한국어 문장' 또는 {t, lang}. 끝까지 말했으면 true, 다른 말에 끊겼으면 false
+// parts: '한국어 문장' 또는 {t, lang, slow}. slow 는 글자 하나를 또렷하게 들려줄 때 쓴다. 끝까지 말했으면 true, 다른 말에 끊겼으면 false
 export async function speak(parts) {
   hush(); const mine = turn;
   // cancel 직후의 speak 는 사파리가 무시하는 일이 있어 잠깐 쉰다. 끊은 말이 없으면 누른 순간 바로 말해야 소리가 허용된다
   if (performance.now() - cutAt < 70) await wait(70);
   for (const p of [parts].flat()) {
     if (mine !== turn) return false;
-    const {t, lang = 'ko-KR'} = typeof p === 'string' ? {t: p} : p;
-    if (files[t]) await playFile(files[t]); else if ('speechSynthesis' in window) await utter(t, lang);
+    const {t, lang = 'ko-KR', slow} = typeof p === 'string' ? {t: p} : p;
+    if (files[t]) await playFile(files[t]); else if ('speechSynthesis' in window) await utter(t, lang, slow);
   }
   return mine === turn;
 }

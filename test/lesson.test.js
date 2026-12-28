@@ -41,3 +41,13 @@ test('수만 3주차로 옮기면 수 문제만 바뀐다', () => {
 test('덧셈 읽기에 조사가 맞는다', () => {
   const q = question(data, 'num/2+1', {rng: rngFrom(1)}); assert.deepEqual(q.tell, ['이 더하기 일은 삼!']); assert.deepEqual(question(data, 'num/5-2', {rng: rngFrom(1)}).tell, ['오 빼기 이는 삼!']);
 });
+test('글자 소리는 따로 떼어 천천히 두 번 읽는다', () => {
+  const slow = q => q.say.filter(p => p.slow).map(p => p.t);
+  for (const k of ['가', '나', '다', '라', 'ㅏ', '나비']) assert.deepEqual(slow(question(data, `han/${k}`, {rng: rngFrom(1), week: 3})), k === 'ㅏ' ? ['아.', '아.'] : [`${k}.`, `${k}.`]);
+  assert.deepEqual(slow(question(data, 'han/ㄱ', {rng: rngFrom(1), mode: 'trace'})), ['그.', '그.']);
+});
+test('글자 붙이기의 조각마다 맞는 소리가 있다', () => {
+  const sounds = id => Object.fromEntries(question(data, id, {rng: rngFrom(1), mode: 'merge'}).cards.map(c => [c.face, c.sound.t]));
+  assert.deepEqual(sounds('han/가'), {ㄱ: '그.', ㅏ: '아.'}); assert.deepEqual(sounds('han/나비'), {나: '나.', 비: '비.'});
+  for (const w of [1, 2, 3, 4]) for (const id of idsOf(data, 'han', w)) { const q = question(data, id, {rng: rngFrom(1), mode: 'merge'}); if (q.type === 'merge') assert.ok(q.cards.every(c => c.sound.t && c.sound.slow), id); }
+});

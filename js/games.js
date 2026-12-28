@@ -81,8 +81,11 @@ export function makeGames(board, {say, cheer}) {
         const c = q.cards[el.dataset.i], i = +zone.dataset.i;
         if (q.parts[i] !== c.face || zone.innerHTML) { nudge(el, 'no'); const next = slots.find(z => !z.innerHTML); return miss(q, () => [cards.find(b => !b.classList.contains('gone') && q.cards[b.dataset.i].face === q.parts[next.dataset.i])]); }
         zone.innerHTML = face(c.face); zone.classList.add('set'); el.classList.add('gone'); el.disabled = true; el.classList.remove('hint'); voice.chime([520]);
+        const heard = voice.speak(c.sound); // 옮긴 조각의 소리
         if (--left) return;
-        await pause(350); board.querySelector('.merge').innerHTML = `<div class="show pop">${face(q.result)}${q.pic ? face(q.pic) : ''}</div>`;
+        await Promise.all([pause(350), Promise.race([heard, pause(1800)])]); // 마지막 조각 소리를 다 듣고 합친다
+        if (!el.isConnected || board.closest('[hidden]')) return; // 듣는 사이에 방을 나갔다
+        board.querySelector('.merge').innerHTML = `<div class="show pop">${face(q.result)}${q.pic ? face(q.pic) : ''}</div>`;
         done(misses === 0);
       };
       cards.forEach(el => draggable(el, () => slots, put, () => put(el, slots.find(z => !z.innerHTML))));
