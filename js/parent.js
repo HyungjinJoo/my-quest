@@ -2,9 +2,80 @@
 import {AREAS, owner, status, TOTAL, dayKey} from './rules.js';
 import {PLACE} from './lesson.js';
 import {clean, erase} from './store.js';
+import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from './family.js';
+import * as voice from './voice.js';
 
 const label = id => { const k = id.split('/')[1]; return id.startsWith('num/c') ? `${k.slice(1)}개 세기` : id.startsWith('think') ? null : k.replace('-', '−'); };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+// 파일로 내보낸다. 공유 창을 쓸 수 있으면 공유 창으로. 보여 줄 말을 돌려준다
+async function send(text, name) {
+  const file = new File([text], name, {type: 'application/json'});
+  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file]}); return '내보냈어요.'; } catch (e) { if (e.name === 'AbortError') return ''; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return '파일로 저장했어요.';
+}
+
+/* ---------- 가족 목소리 ---------- */
+let mic = null; // 지금 녹음 중이면 {t, stop}
+function familyCard(card, nameOf) {
+  let clips = new Map(), busy = false, open = false, sure = false;
+  const gone = () => !card.isConnected || card.closest('[hidden]');
+  const list = () => phrases(nameOf()), $ = s => card.querySelector(s), msg = t => { const m = $('#f-msg'); if (m) m.textContent = t; };
+  const use = async () => { clips = await loadClips(); voice.setClips(clips); };
+  // at 을 주면 알림을 그 문장 바로 아래에, 없으면 단추 위에 보여 준다
+  function draw(note = '', at = '') {
+    const status = `<p id="f-msg" role="status">${esc(note)}</p>`;
+    const all = list(), done = all.filter(t => clips.has(t)).length, able = voice.canRecord();
+    card.innerHTML = `<h2>가족 목소리</h2><p>녹음한 문장은 기계 음성 대신 가족 목소리로 들려요. 목소리는 이 기기에만 저장돼요.</p>
+    <p class="goal"><b>${all.length}문장 중 ${done}문장 녹음했어요</b></p><div class="bar"><i style="width:${done / all.length * 100}%"></i></div>
+    ${able ? '' : '<p>이 화면에서는 녹음할 수 없어요. 사파리나 크롬으로 열어 주세요.</p>'}
+    <details ${open ? 'open' : ''}><summary class="small">문장 보고 녹음하기</summary><ol class="lines">${all.map((t, i) => { const has = clips.has(t), on = mic?.t === t;
+      return `<li class="${has ? 'has' : ''}"><span>${esc(t)}</span><span class="row"><button class="small ${on ? 'danger' : ''}" data-do="rec" data-i="${i}" aria-label="${esc(t)} ${on ? '멈추기' : has ? '다시 녹음' : '녹음'}" ${!able || busy || mic && !on ? 'disabled' : ''}>${on ? '■ 멈추기' : has ? '다시 녹음' : '● 녹음'}</button>${has && !on ? `<button class="small" data-do="play" data-i="${i}" aria-label="${esc(t)} 듣기" ${busy || mic ? 'disabled' : ''}>듣기</button><button class="small" data-do="del" data-i="${i}" aria-label="${esc(t)} 지우기" ${busy || mic ? 'disabled' : ''}>지우기</button>` : ''}</span>${t === at ? status : ''}</li>`; }).join('')}</ol></details>
+    ${at ? '' : status}
+    <p class="note">앱을 지우면 목소리도 사라져요. 녹음한 뒤 내보내 보관해 두세요. 파일에는 아이 이름과 목소리가 들어 있으니 공개된 곳에 올리지 마세요.</p>
+    <div class="row"><button class="small" id="f-out" ${clips.size ? '' : 'disabled'}>목소리 내보내기</button><label class="small file" for="f-in">목소리 가져오기<input id="f-in" type="file" accept="application/json,.json"></label><button class="small danger" id="f-del" ${clips.size ? '' : 'disabled'}>목소리 모두 지우기</button></div>`;
+    sure = false;
+    $('details').ontoggle = e => { open = e.target.open; };
+    $('#f-out').onclick = async () => msg(await send(pack(clips), `가족목소리-${dayKey()}.json`));
+    $('#f-in').onchange = async e => {
+      const file = e.target.files[0]; if (!file) return;
+      const got = unpack(await file.text().catch(() => '')); e.target.value = '';
+      if (!got) return msg('이 앱에서 내보낸 목소리 파일이 아니에요. 지금 목소리는 그대로예요.');
+      msg('목소리를 확인하고 있어요…');
+      const good = []; for (const x of got) if (await voice.playable(x[1])) good.push(x);
+      try { await saveClips(good); await use(); } catch { return msg('목소리를 저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.'); }
+      draw(`${good.length}문장을 가져왔어요.${got.size > good.length ? ` 이 기기에서 들을 수 없는 ${got.size - good.length}문장은 뺐어요.` : ''}`);
+    };
+    $('#f-del').onclick = async e => {
+      if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('녹음한 목소리가 모두 사라지고 되돌릴 수 없어요.'); }
+      try { await removeAll(); await use(); draw('목소리를 모두 지웠어요.'); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); }
+    };
+  }
+  async function rec(t) {
+    if (mic) return mic.stop();
+    if (busy) return;
+    busy = true; voice.hush(); draw('마이크를 켜고 있어요…', t); let shot;
+    try { shot = await voice.capture(10000, {audioBitsPerSecond: 64000}); } catch { busy = false; return draw('마이크를 켜지 못했어요. 기기 설정에서 이 앱(사파리)의 마이크를 허용해 주세요.', t); }
+    if (gone()) { shot.stop(); busy = false; return; } // 마이크를 켜는 사이에 화면을 나갔다
+    const mine = mic = {t, stop: shot.stop}, done = () => { if (mic === mine) mic = null; }; busy = false; draw('지금 말해 주세요. 다 말하면 멈추기를 누르세요.', t);
+    let note;
+    try {
+      const clip = await shot.clip; done(); busy = true;
+      if (!await voice.playable(clip)) note = '목소리가 들어오지 않았어요. 조금 더 가까이에서 다시 녹음해 주세요.';
+      else { await saveClips([[t, clip]]); await use(); note = '저장했어요.'; }
+    } catch { note = '저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.'; }
+    done(); busy = false; if (gone()) return;
+    draw(note, t); if (note === '저장했어요.') voice.speak(t);
+  }
+  card.onclick = async e => {
+    const b = e.target.closest('[data-do]'); if (!b) return; const t = list()[b.dataset.i];
+    if (b.dataset.do === 'rec') rec(t);
+    else if (b.dataset.do === 'play') voice.speak(t);
+    else { voice.hush(); try { await removeClip(t); await use(); draw('지웠어요. 이 문장은 다시 기계 음성으로 들려요.', t); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); } }
+  };
+  draw(); use().then(() => draw()).catch(() => msg('이 기기에서는 목소리를 저장할 수 없어요.'));
+  return draw;
+}
 
 export function parentView(root, state, data, {change, close, hello, check}) {
   const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
@@ -22,11 +93,13 @@ export function parentView(root, state, data, {change, close, hello, check}) {
   <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 진도를 바꾸면 다음 퀘스트부터 적용돼요.</p>
   <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form></section>
   <section class="card"><h2>소리 확인</h2><p>누르면 “딩동” 소리와 아이 이름이 차례로 들려야 해요.</p><button class="small" id="p-sound">소리 들어 보기</button><p id="p-heard" role="status"></p></section>
+  <section class="card" id="p-family"></section>
   <section class="card"><h2>기록 보관</h2><p>기록은 이 기기에만 있어요. 앱을 지우기 전에 내보내 두세요.</p><div class="row"><button class="small" id="p-out">내보내기</button><label class="small file" for="p-in">가져오기<input id="p-in" type="file" accept="application/json,.json"></label><button class="small danger" id="p-del">모두 지우기</button></div><p id="p-msg" role="status"></p></section>`;
   const $ = id => root.querySelector('#' + id), msg = t => { $('p-msg').textContent = t; };
-  $('p-close').onclick = close;
+  mic?.stop(); mic = null; const redrawFamily = familyCard($('p-family'), () => state.name);
+  $('p-close').onclick = () => { mic?.stop(); close(); };
   root.querySelectorAll('select').forEach(s => { s.onchange = () => { state.weeks[s.dataset.a] = +s.value; change(state); }; });
-  $('p-info').onsubmit = e => { e.preventDefault(); const name = $('p-name').value.trim(); if (!name) return; state.name = name; state.birth = $('p-birth').value; change(state); root.querySelector('h1').textContent = `${owner(name)} 학습`; hello(name); };
+  $('p-info').onsubmit = e => { e.preventDefault(); const name = $('p-name').value.trim(); if (!name) return; state.name = name; state.birth = $('p-birth').value; change(state); root.querySelector('h1').textContent = `${owner(name)} 학습`; redrawFamily(); hello(name); };
   const HEARD = {
     ok: '기기가 소리를 냈어요. 안 들렸다면 음량을 올리고, 무음 모드와 블루투스 이어폰 연결을 확인해 주세요.',
     noKorean: '소리는 냈지만 이 기기에서 한국어 목소리를 찾지 못했어요. 기기 설정에서 한국어 음성을 내려받아 주세요.',
@@ -34,11 +107,7 @@ export function parentView(root, state, data, {change, close, hello, check}) {
     none: '이 화면에서는 말소리를 낼 수 없어요. 카카오톡 같은 앱 안에서 열었다면 사파리나 크롬으로 열어 주세요.'
   };
   $('p-sound').onclick = async () => { $('p-heard').textContent = '소리를 내고 있어요…'; const r = await check(); if ($('p-heard')) $('p-heard').textContent = HEARD[r]; };
-  $('p-out').onclick = async () => {
-    const file = new File([JSON.stringify(state)], `학습기록-${dayKey()}.json`, {type: 'application/json'});
-    if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file]}); return msg('내보냈어요.'); } catch (e) { if (e.name === 'AbortError') return; } }
-    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); msg('파일로 저장했어요.');
-  };
+  $('p-out').onclick = async () => msg(await send(JSON.stringify(state), `학습기록-${dayKey()}.json`));
   $('p-in').onchange = async e => {
     let next = null; try { next = clean(JSON.parse(await e.target.files[0].text())); } catch { /* 아래에서 알린다 */ }
     e.target.value = '';
@@ -46,5 +115,5 @@ export function parentView(root, state, data, {change, close, hello, check}) {
     change(next); parentView(root, next, data, {change, close, hello, check}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
   };
   let sure = false;
-  $('p-del').onclick = e => { if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('이름과 학습 기록이 모두 사라지고 되돌릴 수 없어요.'); } erase(); location.reload(); };
+  $('p-del').onclick = e => { if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('이름과 학습 기록이 모두 사라지고 되돌릴 수 없어요. 가족 목소리는 위에서 따로 지울 수 있어요.'); } erase(); location.reload(); };
 }

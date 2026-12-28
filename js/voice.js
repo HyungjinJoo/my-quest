@@ -1,10 +1,13 @@
 // 말하기와 녹음. 소리를 낼 수 없는 기기에서도 멈추지 않고 넘어간다.
-let turn = 0, files = {}, audio = null, ctx = null, cutAt = -1000, now = null, started = false;
-const player = new Audio();
+import {trim} from './family.js';
+let turn = 0, files = {}, clips = new Map(), audio = null, finish = null, ctx = null, cutAt = -1000, now = null, started = false, primed = false;
+const sounds = new Map(); // 한 번 푼 녹음은 다시 풀지 않는다
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // data/voice.json 에 {"기역을 찾아봐.": "voice/giyeok.mp3"} 처럼 적으면 그 문장은 녹음 파일로 들려준다
 export async function setup() { try { files = await (await fetch('data/voice.json')).json(); } catch { files = {}; } }
+// 이 기기에 녹음해 둔 가족 목소리: 문장 → {type, data}
+export function setClips(map) { clips = map; sounds.clear(); }
 // 아이패드·아이폰의 무음 모드에서도 들리도록 '미디어 재생'으로 알린다. 지원하지 않는 기기에서는 아무 일도 없다
 function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* 소리는 기본 방식으로 난다 */ } }
 // 아이패드는 화면을 누른 순간에만 소리를 켤 수 있다. 말소리는 누른 순간 speak 를 바로 불러 켠다
@@ -15,7 +18,8 @@ export function unlock() {
 export function hush() {
   turn++; const s = window.speechSynthesis;
   if (s?.speaking || s?.pending) { s.cancel(); cutAt = performance.now(); }
-  player.pause(); try { audio?.stop(); } catch { /* 이미 끝난 소리 */ }
+  try { audio?.stop(); } catch { /* 이미 끝난 소리 */ }
+  finish?.(); // 끊긴 녹음을 기다리던 곳이 멈춰 있지 않게 바로 끝낸다
 }
 
 // 기기에 있는 목소리 중 가장 자연스러운 것을 고른다. 아이폰·아이패드·맥은 로봇 같은 목소리(Eloquence)와 장난 목소리가 목록 앞에 올 수 있다
@@ -27,6 +31,7 @@ export function bestVoice(voices, lang) {
 }
 
 function utter(text, lang, slow) {
+  primed = true;
   return new Promise(done => {
     const u = now = new SpeechSynthesisUtterance(text); // 변수에 잡아 두지 않으면 말하는 도중에 지워지는 기기가 있다
     u.lang = lang; u.rate = slow ? .6 : lang === 'ko-KR' ? .92 : .8; u.pitch = 1.15;
@@ -38,7 +43,36 @@ function utter(text, lang, slow) {
     speechSynthesis.resume(); speechSynthesis.speak(u);
   });
 }
-const playFile = src => new Promise(done => { player.src = src; player.onended = player.onerror = done; player.play().catch(done); });
+
+const decode = data => ctx.decodeAudioData(data.slice(0)); // 풀면서 원본이 비워지므로 복사본을 넘긴다
+// 녹음을 풀어서 앞뒤 빈 소리를 뺀 구간과 함께 돌려준다. 들려줄 수 없으면 null
+async function soundOf(t) {
+  if (sounds.has(t)) return sounds.get(t);
+  try {
+    const from = clips, buf = await decode(clips.get(t)?.data ?? await (await fetch(files[t])).arrayBuffer()), cut = trim(buf.getChannelData(0), buf.sampleRate), sound = cut && {buf, ...cut};
+    if (from === clips) sounds.set(t, sound);
+    return sound;
+  } catch { return null; }
+}
+// 끝까지 들었거나 끊기면 true, 소리를 켤 수 없으면 false
+async function playSound({buf, start, length, gain}, mine) {
+  if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), wait(400)]);
+  if (mine !== turn) return true;
+  if (ctx.state !== 'running') return false;
+  await new Promise(done => {
+    const src = audio = ctx.createBufferSource(), g = ctx.createGain();
+    const end = () => { clearTimeout(timer); if (finish === end) finish = null; done(); };
+    const timer = setTimeout(end, length * 1000 + 800); // 끝났다는 신호가 안 와도 넘어간다
+    finish = end; src.onended = end; src.buffer = buf; g.gain.value = gain;
+    src.connect(g).connect(ctx.destination); src.start(0, start, length);
+  });
+  return true;
+}
+// 첫마디가 녹음이면 기계 음성은 누른 순간을 놓친다. 뒤에 나올 기계 음성이 막히지 않도록 소리 없는 말을 먼저 넣어 둔다
+function prime() {
+  if (primed || !('speechSynthesis' in window)) return; primed = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* 없어도 녹음은 들린다 */ }
+}
 
 // parts: '한국어 문장' 또는 {t, lang, slow}. slow 는 글자 하나를 또렷하게 들려줄 때 쓴다. 끝까지 말했으면 true, 다른 말에 끊겼으면 false
 export async function speak(parts) {
@@ -48,7 +82,12 @@ export async function speak(parts) {
   for (const p of [parts].flat()) {
     if (mine !== turn) return false;
     const {t, lang = 'ko-KR', slow} = typeof p === 'string' ? {t: p} : p;
-    if (files[t]) await playFile(files[t]); else if ('speechSynthesis' in window) await utter(t, lang, slow);
+    if (ctx && (clips.has(t) || files[t])) {
+      prime();
+      const sound = await soundOf(t); if (mine !== turn) return false;
+      if (sound && await playSound(sound, mine)) continue;
+    }
+    if ('speechSynthesis' in window) await utter(t, lang, slow); // 녹음이 없거나 들려줄 수 없으면 기계 음성으로 읽는다
   }
   return mine === turn;
 }
@@ -71,19 +110,29 @@ export async function check(text) {
 }
 
 export const canRecord = () => !!(ctx && navigator.mediaDevices?.getUserMedia && window.MediaRecorder);
-// 녹음을 시작하고 {stop, done} 을 돌려준다. done 은 자기 목소리를 다 들려준 뒤 끝난다. 녹음은 저장하지 않는다
-export async function record(maxMs = 5000) {
+// 녹음을 시작하고 {stop, clip} 을 돌려준다. clip 은 녹음이 끝나면 {type, data} 가 된다
+export async function capture(maxMs, options) {
   session('play-and-record');
   const stream = await navigator.mediaDevices.getUserMedia({audio: true}).catch(e => { session('playback'); throw e; });
-  const rec = new MediaRecorder(stream), chunks = [];
-  rec.ondataavailable = e => chunks.push(e.data);
-  const ended = new Promise(r => { rec.onstop = r; }), stop = () => { if (rec.state !== 'inactive') rec.stop(); };
-  rec.start(); const timer = setTimeout(stop, maxMs);
+  const close = () => { stream.getTracks().forEach(t => t.stop()); session('playback'); };
+  try {
+    const rec = new MediaRecorder(stream, options), chunks = [], stop = () => { if (rec.state !== 'inactive') rec.stop(); };
+    rec.ondataavailable = e => chunks.push(e.data);
+    const ended = new Promise(r => { rec.onstop = r; });
+    rec.start(); const timer = setTimeout(stop, maxMs);
+    const clip = ended.then(async () => { clearTimeout(timer); close(); return {type: rec.mimeType, data: await new Blob(chunks).arrayBuffer()}; });
+    return {stop, clip};
+  } catch (e) { close(); throw e; }
+}
+// 아이의 따라 말하기: {stop, done}. done 은 자기 목소리를 다 들려준 뒤 끝난다. 이 녹음은 저장하지 않는다
+export async function record(maxMs = 5000) {
+  const {stop, clip} = await capture(maxMs);
   const done = (async () => {
-    await ended; clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); session('playback');
-    const buf = await ctx.decodeAudioData(await new Blob(chunks, {type: rec.mimeType}).arrayBuffer());
+    const buf = await decode((await clip).data);
     await ctx.resume(); audio = ctx.createBufferSource(); audio.buffer = buf; audio.connect(ctx.destination);
     await new Promise(r => { audio.onended = r; audio.start(); setTimeout(r, buf.duration * 1000 + 800); });
   })();
   return {stop, done};
 }
+// 이 기기에서 들려줄 수 있고 말소리가 들어 있는 녹음인지 본다
+export async function playable(clip) { try { const b = await decode(clip.data); return !!trim(b.getChannelData(0), b.sampleRate); } catch { return false; } }

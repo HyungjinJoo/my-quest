@@ -6,6 +6,7 @@ import {load, save} from './store.js';
 import * as voice from './voice.js';
 import {makeGames} from './games.js';
 import {parentView} from './parent.js';
+import {loadClips} from './family.js';
 
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -177,7 +178,9 @@ $('cat').innerHTML = draw(CAT); $('openers').innerHTML = [ANIMALS[2], ANIMALS[3]
 $('go').onclick = () => { voice.unlock(); show(!state.name ? 'join' : state.hero === null ? 'choose' : 'town'); };
 $('bg').innerHTML = scene('sky'); entitle();
 try {
-  data = await (await fetch('data/month1.json')).json(); await voice.setup(); $('go').disabled = false; $('go').textContent = '시작!';
+  data = await (await fetch('data/month1.json')).json(); await voice.setup();
+  // 가족 목소리를 못 읽거나 늦으면 기계 음성으로 시작한다. 늦게라도 읽으면 그때부터 쓴다
+  await Promise.race([loadClips().then(voice.setClips).catch(() => {}), pause(2000)]); $('go').disabled = false; $('go').textContent = '시작!';
 } catch { $('go').textContent = '인터넷을 확인한 뒤 다시 열어 주세요'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 없어도 앱은 돌아간다 */ });
 navigator.storage?.persist?.();
