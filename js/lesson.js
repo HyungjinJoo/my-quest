@@ -130,7 +130,7 @@ export function buildSession(data, state, subject) {
   const rng = rngFrom(n), ask = (id, mode) => { const area = id.split('/')[0]; return question(data, id, {choices: state.choices[area], rng, week: state.weeks[area], mode}); };
   const boss = questions => ({key: 'boss', boss: true, title: '대장 도깨비', sign: '👑', questions});
   const base = {subject, n, feast, place: slot === 5 && !feast ? CASTLE : place, warm: feast ? [] : pickReviews(state, n, areas).map(id => ask(id))};
-  const questions = feast ? weakest(state, areas, 5).map(id => ask(id, id.startsWith('han') && rng() < .4 ? 'merge' : undefined)) // 친구들의 잔치: 덜 익힌 것 위주
+  const questions = feast ? weakest(state, n, areas, 5).map(id => ask(id, id.startsWith('han') && rng() < .4 ? 'merge' : undefined)) // 친구들의 잔치: 덜 익힌 것 위주
     : subject === 'han' ? hanQuestions(data, state.weeks.han, slot, n, ask) : subject === 'num' ? numQuestions(data, state.weeks, slot, ask) : engQuestions(data, state.weeks.eng, slot, ask);
 
   if (subject === 'han' && slot === 5 && !feast) return {...base, rooms: [

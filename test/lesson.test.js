@@ -51,3 +51,16 @@ test('글자 붙이기의 조각마다 맞는 소리가 있다', () => {
   assert.deepEqual(sounds('han/가'), {ㄱ: '그.', ㅏ: '아.'}); assert.deepEqual(sounds('han/나비'), {나: '나.', 비: '비.'});
   for (const w of [1, 2, 3, 4]) for (const id of idsOf(data, 'han', w)) { const q = question(data, id, {rng: rngFrom(1), mode: 'merge'}); if (q.type === 'merge') assert.ok(q.cards.every(c => c.sound.t && c.sound.slow), id); }
 });
+// 열에 여덟을 맞히는 아이가 숫자 동굴을 to 회차까지 이어서 한다
+const playNum = (s, to) => { const rng = rngFrom(100); while (s.quests.num.done < to) { const n = s.quests.num.done + 1, ses = buildSession(data, s, 'num'); for (const q of [...ses.warm, ...ses.rooms.flatMap(r => r.questions)]) record(s, q.id, q.area, rng() < .8, n); finishSession(s, 'num', 'd' + n); } return s; };
+const behind = s => Object.values(s.items).filter(it => !it.mastered && it.due <= s.quests.num.done + 1).length;
+test('숫자 복습이 한 달 뒤에도 절반 넘게 밀리지 않는다', () => {
+  const s = playNum(newState(), 20); assert.equal(Object.keys(s.items).length, 88); assert.ok(behind(s) <= 44, `밀림 ${behind(s)}`);
+});
+test('이미 많이 밀린 예전 기록도 10회차 안에 모두 차례가 온다', () => {
+  const s = newState(); s.quests.num.done = 20; s.weeks.num = s.weeks.think = 4;
+  for (const w of [1, 2, 3, 4]) for (const area of ['num', 'think']) for (const id of idsOf(data, area, w)) s.items[id] = {area, step: 0, due: w * 5, wrong: 0, last: w * 5 - 1, mastered: false};
+  const kept = Object.keys(s.items); assert.equal(behind(s), kept.length); playNum(s, 30);
+  assert.deepEqual(Object.keys(s.items).filter(id => kept.includes(id)), kept);
+  assert.deepEqual(Object.entries(s.items).filter(([, it]) => it.due <= 20).map(([id]) => id), []); // 밀려 있던 문제가 모두 한 번은 차례를 받았다
+});

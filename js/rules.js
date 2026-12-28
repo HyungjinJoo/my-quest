@@ -39,25 +39,53 @@ export function lonely(state, today) {
 export const slotOf = n => (n - 1) % 5 + 1;
 export const weekOf = n => Math.min(LAST_WEEK, Math.ceil(n / 5));
 
-// 문제 하나의 첫 시도 결과를 남긴다. n 은 지금 회차 번호
+// 같은 것을 배우는 문제 묶음. 셈은 세기, 5까지와 10까지의 더하기·빼기, 생각은 주차별 놀이. 글자와 낱말은 하나하나가 따로다
+export function skillOf(id) {
+  const [, count, a, op, b] = id.match(/^num\/(?:(c)\d+|(\d+)([+-])(\d+))$/) ?? [];
+  if (count) return 'num/세기';
+  if (op) return `num/${op}${(op === '+' ? +a + +b : +a) <= 5 ? 5 : 10}`;
+  return id.match(/^think\/\d+(?=-)/)?.[0] ?? id;
+}
+// 틀린 뒤 아직 다시 맞히지 못한 문제. 묶음에 기대지 않고 직접 다시 풀어야 한다
+const missed = it => it.step === 0 && it.wrong > 0;
+const isDue = (it, n) => !it.mastered && it.due <= n && it.last !== n;
+function stepUp(it, n) {
+  it.step++;
+  if (it.step >= INTERVALS.length) it.mastered = true; else it.due = n + INTERVALS[it.step];
+}
+
+/* 문제 하나의 첫 시도 결과를 남긴다. n 은 지금 회차 번호
+   맞히면 같은 묶음에서 복습할 때가 된 문제도 한 단계씩 오른다. 셈과 생각은 88개라 하나씩 복습하면 끝없이 밀린다 */
 export function record(state, id, area, ok, n) {
   const s = state.stats[area] ??= {ok: 0, all: 0};
   s.all++; if (ok) s.ok++;
-  const it = state.items[id];
+  const it = state.items[id], skill = skillOf(id);
+  if (ok) for (const [k, o] of Object.entries(state.items)) if (k !== id && skillOf(k) === skill && isDue(o, n) && !missed(o)) stepUp(o, n);
   if (!it) { state.items[id] = {area, step: 0, due: n + 1, wrong: ok ? 0 : 1, last: n, mastered: false}; return; }
   if (!ok) Object.assign(it, {step: 0, due: n + 1, wrong: it.wrong + 1, mastered: false});
-  else if (it.last !== n && it.due <= n && !it.mastered) {
-    it.step++;
-    if (it.step >= INTERVALS.length) it.mastered = true; else it.due = n + INTERVALS[it.step];
-  }
+  else if (isDue(it, n)) stepUp(it, n);
   it.last = n;
 }
 const weakFirst = (a, b) => b[1].wrong - a[1].wrong || a[1].last - b[1].last;
-export const pickReviews = (state, n, areas, max = 2) => Object.entries(state.items)
-  .filter(([, it]) => areas.includes(it.area) && !it.mastered && it.due <= n && it.last !== n).sort(weakFirst).slice(0, max).map(([id]) => id);
-// 한 달을 마친 뒤의 잔치 회차: 덜 익힌 것부터
-export const weakest = (state, areas, max) => Object.entries(state.items)
-  .filter(([, it]) => areas.includes(it.area)).sort((a, b) => a[1].mastered - b[1].mastered || weakFirst(a, b)).slice(0, max).map(([id]) => id);
+const longest = (a, b) => a[1].due - b[1].due || weakFirst(a, b);
+// 자주 틀린 것과 오래 기다린 것을 번갈아 고른다. 자주 틀린 것만 고르면 나머지는 차례가 오지 않는다. 한 묶음에서는 하나만
+function mix(list, max) {
+  const picked = [], used = new Set(), key = ([id, it]) => missed(it) ? id : skillOf(id);
+  while (picked.length < max) {
+    const next = list.filter(e => !used.has(key(e))).sort(picked.length % 2 ? longest : weakFirst)[0];
+    if (!next) break;
+    used.add(key(next)); picked.push(next[0]);
+  }
+  return picked;
+}
+const inAreas = (state, areas) => Object.entries(state.items).filter(([, it]) => areas.includes(it.area));
+export const pickReviews = (state, n, areas, max = 2) => mix(inAreas(state, areas).filter(([, it]) => isDue(it, n)), max);
+// 한 달을 마친 뒤의 잔치 회차: 복습할 때가 된 것부터. 모자라면 덜 익힌 것으로 채운다
+export function weakest(state, n, areas, max) {
+  const due = pickReviews(state, n, areas, max);
+  const rest = inAreas(state, areas).filter(([id]) => !due.includes(id)).sort((a, b) => a[1].mastered - b[1].mastered || a[1].last - b[1].last || weakFirst(a, b));
+  return [...due, ...rest.slice(0, max - due.length).map(([id]) => id)];
+}
 
 export const status = it => it.mastered ? '익힘' : it.step >= 2 ? '익숙해짐' : '배우는 중';
 export const adjustChoices = (now, rate) => rate >= .8 ? Math.min(4, now + 1) : rate < .5 ? Math.max(2, now - 1) : now;

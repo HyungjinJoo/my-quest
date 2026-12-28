@@ -29,6 +29,27 @@ test('복습은 그 과목에서 2개까지, 자주 틀린 것부터', () => {
   R.record(s, 'z', 'han', false, 1);
   assert.deepEqual(R.pickReviews(s, 2, ['num', 'think']), ['b', 'c']);
 });
+test('셈과 생각은 같은 것을 배우는 문제끼리 묶는다', () => {
+  assert.deepEqual(['num/c3', 'num/2+3', 'num/5+1', 'num/5-4', 'num/6-1', 'think/2-7', 'han/나비', 'eng/A'].map(R.skillOf), ['num/세기', 'num/+5', 'num/+10', 'num/-5', 'num/-10', 'think/2', 'han/나비', 'eng/A']);
+});
+test('하나를 맞히면 같은 묶음의 밀린 문제도 한 단계 오르고, 틀렸던 문제와 다른 묶음은 그대로다', () => {
+  const s = R.newState(); for (const [id, ok] of [['1+1', true], ['2+1', true], ['1+2', false], ['5+1', true]]) R.record(s, 'num/' + id, 'num', ok, 1);
+  R.record(s, 'num/1+1', 'num', true, 2);
+  assert.deepEqual(Object.values(s.items).map(it => [it.step, it.due]), [[1, 5], [1, 5], [0, 2], [0, 2]]);
+  assert.equal(s.items['num/2+1'].last, 1); assert.deepEqual(s.stats.num, {ok: 4, all: 5}); // 풀지 않은 문제는 푼 것으로 세지 않는다
+  R.record(s, 'num/1+1', 'num', false, 5); assert.equal(s.items['num/2+1'].step, 1); // 틀리면 그 문제만 처음으로
+});
+test('복습은 한 묶음에서 하나만, 틀렸던 문제는 따로 고른다', () => {
+  const s = R.newState(); for (const id of ['1+1', '2+1', '3-1']) R.record(s, 'num/' + id, 'num', true, 1);
+  assert.deepEqual(R.pickReviews(s, 2, ['num']), ['num/1+1', 'num/3-1']);
+  R.record(s, 'num/3-1', 'num', true, 2); R.record(s, 'num/2+1', 'num', false, 2);
+  assert.deepEqual(R.pickReviews(s, 3, ['num']), ['num/2+1', 'num/1+1']);
+});
+test('자주 틀린 문제가 있어도 오래 기다린 문제의 차례가 온다', () => {
+  const s = R.newState(); for (const id of ['a', 'b', 'c', 'd']) R.record(s, id, 'han', id === 'd', 1);
+  for (let n = 2; n <= 4; n++) for (const id of ['a', 'b', 'c']) R.record(s, id, 'han', false, n);
+  assert.ok(R.pickReviews(s, 5, ['han']).includes('d')); assert.ok(R.weakest(s, 5, ['han'], 2).includes('d'));
+});
 test('보기 개수는 2~4개', () => {
   assert.equal(R.adjustChoices(3, .8), 4); assert.equal(R.adjustChoices(4, 1), 4); assert.equal(R.adjustChoices(3, .4), 2); assert.equal(R.adjustChoices(2, 0), 2); assert.equal(R.adjustChoices(3, .6), 3);
 });
