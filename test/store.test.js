@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync, readdirSync} from 'node:fs';
-import {clean} from '../js/store.js';
-import {newState, record} from '../js/rules.js';
+import {clean, fresh} from '../js/store.js';
+import {newState, record, finishSession, SUBJECTS} from '../js/rules.js';
 const at = p => new URL('../' + p, import.meta.url);
 
 test('내보낸 기록을 그대로 다시 읽는다', () => {
-  const s = {...newState(), name: '서아', hero: 4}; record(s, 'han/ㄱ', 'han', true, 1);
+  const s = {...fresh(), name: '서아', hero: 4}; record(s, 'han/ㄱ', 'han', true, 1);
   assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s);
 });
 test('다른 파일이나 망가진 값은 받지 않거나 바로잡는다', () => {
@@ -24,6 +24,23 @@ test('과목을 나누기 전의 기록을 이어받는다', () => {
   assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s); // 두 번 옮기지 않는다
   // 5회차 안에서 어디까지 했든 영어는 못 배운 글자부터 이어진다 (배운 글자: 2회차 A·B, 4회차 C)
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(d => clean(old(d)).quests.eng.done), [0, 0, 1, 1, 3, 5]);
+});
+test('20회차를 넘긴 예전 기록은 2개월 차 첫 회차부터 이어진다', () => {
+  const s = {...newState(), name: '서아', hero: 4, done: 26, lastDay: '2027-02-01', weeks: {han: 4, num: 4, think: 2, eng: 3}, wear: {hat: 'hat1'}};
+  Object.assign(s.quests.han, {done: 26, last: '2027-02-01', did: [0]}); Object.assign(s.quests.num, {done: 20, did: ['warm']}); Object.assign(s.quests.eng, {done: 12, did: [0]});
+  for (const id of ['han/ㄱ', 'num/1+1', 'eng/A']) s.items[id] = {area: id.split('/')[0], step: 1, due: 27, wrong: 2, last: 24, mastered: false};
+  const c = clean(JSON.parse(JSON.stringify(s)));
+  assert.deepEqual(c.quests, {han: {done: 20, last: '2027-02-01', did: []}, num: {done: 20, last: '', did: []}, eng: {done: 12, last: '', did: [0]}});
+  assert.deepEqual(c.weeks, {han: 5, num: 5, think: 2, eng: 3}); // 부모가 낮춰 둔 생각 주차는 그대로
+  assert.deepEqual(c.items['han/ㄱ'], {area: 'han', step: 1, due: 21, wrong: 2, last: 18, mastered: false});
+  assert.equal(c.items['num/1+1'].due, 27); assert.equal(c.items['eng/A'].due, 27);
+  assert.equal(c.done, 26); assert.equal(c.lastDay, '2027-02-01'); assert.deepEqual(c.wear, {hat: 'hat1'});
+  assert.deepEqual(clean(JSON.parse(JSON.stringify(c))), c); // 두 번 옮기지 않는다
+});
+test('2개월 차를 배우는 중이거나 마친 기록은 되돌리지 않는다', () => {
+  const s = {...fresh(), name: '서아'};
+  for (let i = 1; i <= 43; i++) { for (const k in SUBJECTS) finishSession(s, k, `2027-01-${String(i % 28 + 1).padStart(2, '0')}`); assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s); }
+  assert.equal(s.quests.han.done, 43); assert.equal(s.weeks.han, 8);
 });
 test('인터넷 없이 열 때 필요한 파일이 빠짐없이 목록에 있다', () => {
   const list = readFileSync(at('sw.js'), 'utf8').match(/FILES = \[(.*?)\]/s)[1].match(/'([^']+)'/g).map(s => s.slice(1, -1));

@@ -1,7 +1,7 @@
 // 화면 흐름: 시작 → (처음이면 이름, 영웅) → 마을에서 과목 고르기 → 던전 지도 → 놀이 → 클리어
 import {ANIMALS, CAT, GEAR, draw, goblin, gear, gearIcon, scene, pathColor} from './art.js';
 import * as R from './rules.js';
-import {buildSession, PLACE} from './lesson.js';
+import {buildSession, joinMonths, PLACE} from './lesson.js';
 import {load, save} from './store.js';
 import * as voice from './voice.js';
 import {makeGames} from './games.js';
@@ -178,7 +178,7 @@ $('cat').innerHTML = draw(CAT); $('openers').innerHTML = [ANIMALS[2], ANIMALS[3]
 $('go').onclick = () => { voice.unlock(); show(!state.name ? 'join' : state.hero === null ? 'choose' : 'town'); };
 $('bg').innerHTML = scene('sky'); entitle();
 try {
-  data = await (await fetch('data/month1.json')).json(); await voice.setup();
+  data = joinMonths(await Promise.all(['data/month1.json', 'data/month2.json'].map(async f => (await fetch(f)).json()))); await voice.setup();
   // 가족 목소리를 못 읽거나 늦으면 기계 음성으로 시작한다. 늦게라도 읽으면 그때부터 쓴다
   await Promise.race([loadClips().then(voice.setClips).catch(() => {}), pause(2000)]); $('go').disabled = false; $('go').textContent = '시작!';
 } catch { $('go').textContent = '인터넷을 확인한 뒤 다시 열어 주세요'; }

@@ -3,8 +3,9 @@ export const AREAS = {han: '한글', num: '수', think: '생각', eng: '영어'}
 // 마을에서 고르는 퀘스트와 그 안에서 다루는 영역
 export const SUBJECTS = {han: ['han'], num: ['num', 'think'], eng: ['eng']};
 export const INTERVALS = [1, 3, 7, 14]; // 몇 회차 뒤에 다시 낼지
-export const TOTAL = 20;                // 1개월 차 회차 수 (과목마다)
-const LAST_WEEK = 4;
+export const MONTH = 20;                // 한 달 회차 수 (과목마다)
+export const TOTAL = MONTH * 2;         // 지금 준비된 회차 수. 2개월 차까지 있다
+export const LAST_WEEK = TOTAL / 5;
 
 /* done, lastDay: 모험한 날 수와 마지막 날. 그날 첫 퀘스트를 마치면 하나 오르고 장비를 받는다
    quests: 과목마다 마친 회차(done), 마지막으로 마친 날(last), 지금 회차에서 끝낸 방(did) */
@@ -80,7 +81,7 @@ function mix(list, max) {
 }
 const inAreas = (state, areas) => Object.entries(state.items).filter(([, it]) => areas.includes(it.area));
 export const pickReviews = (state, n, areas, max = 2) => mix(inAreas(state, areas).filter(([, it]) => isDue(it, n)), max);
-// 한 달을 마친 뒤의 잔치 회차: 복습할 때가 된 것부터. 모자라면 덜 익힌 것으로 채운다
+// 준비된 달을 모두 마친 뒤의 잔치 회차: 복습할 때가 된 것부터. 모자라면 덜 익힌 것으로 채운다
 export function weakest(state, n, areas, max) {
   const due = pickReviews(state, n, areas, max);
   const rest = inAreas(state, areas).filter(([id]) => !due.includes(id)).sort((a, b) => a[1].mastered - b[1].mastered || a[1].last - b[1].last || weakFirst(a, b));

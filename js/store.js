@@ -1,5 +1,5 @@
 // 기록은 이 기기 안에만 저장한다.
-import {newState, AREAS, SUBJECTS} from './rules.js';
+import {newState, AREAS, SUBJECTS, MONTH, LAST_WEEK} from './rules.js';
 const KEY = 'kids-learning';
 const clamp = (v, lo, hi, or) => Number.isInteger(v) && v >= lo && v <= hi ? v : or;
 
@@ -13,6 +13,19 @@ function split(s) {
   for (const it of Object.values(s.items)) if (it.area === 'eng') { it.due -= back; it.last -= back; }
 }
 
+// 1개월 차만 있던 때의 기록: 20회차 뒤에는 잔치를 하며 회차가 계속 올랐다. 2개월 차를 처음부터 배우도록 20회차로 되돌린다
+const MONTHS = 2; // 기록에 남기는 표시. 이 값이 있으면 다시 옮기지 않는다
+function extend(s) {
+  for (const [k, areas] of Object.entries(SUBJECTS)) {
+    const q = s.quests[k], back = q.done - MONTH;
+    if (back < 0) continue;
+    Object.assign(q, {done: MONTH, did: []}); // 하다 만 잔치는 방이 달라지므로 비운다
+    for (const it of Object.values(s.items)) if (areas.includes(it.area)) { it.due -= back; it.last -= back; }
+    for (const a of areas) if (s.weeks[a] === 4) s.weeks[a] = 5; // 부모가 낮춰 둔 주차는 그대로 둔다
+  }
+}
+export const fresh = () => ({...newState(), months: MONTHS});
+
 // 저장된 값이나 가져온 파일을 점검해 쓸 수 있는 상태로 만든다. 우리 기록이 아니면 null
 export function clean(raw) {
   if (!raw || typeof raw !== 'object' || raw.v !== 1 || typeof raw.name !== 'string' || !raw.items || typeof raw.items !== 'object') return null;
@@ -21,7 +34,7 @@ export function clean(raw) {
   s.hero = clamp(raw.hero, 0, 11, null);
   s.done = clamp(raw.done, 0, 9999, 0);
   s.lastDay = day(raw.lastDay);
-  for (const a in AREAS) { s.weeks[a] = clamp(raw.weeks?.[a], 1, 4, 1); s.choices[a] = clamp(raw.choices?.[a], 2, 4, 3); }
+  for (const a in AREAS) { s.weeks[a] = clamp(raw.weeks?.[a], 1, LAST_WEEK, 1); s.choices[a] = clamp(raw.choices?.[a], 2, 4, 3); }
   s.items = Object.fromEntries(Object.entries(raw.items).filter(([id, it]) => /^(han|num|think|eng)\/.+/.test(id) && it && it.area === id.split('/')[0] && Number.isInteger(it.step) && Number.isInteger(it.due)));
   s.stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   s.wear = raw.wear && typeof raw.wear === 'object' ? raw.wear : {};
@@ -31,8 +44,10 @@ export function clean(raw) {
     const q = raw.quests[k];
     s.quests[k] = {done: clamp(q?.done, 0, 9999, 0), last: day(q?.last), did: Array.isArray(q?.did) ? q.did.filter(d => d === 'warm' || [0, 1, 2].includes(d)) : []};
   }
+  if (raw.months !== MONTHS) extend(s);
+  s.months = MONTHS;
   return s;
 }
-export function load() { try { return clean(JSON.parse(localStorage.getItem(KEY))) ?? newState(); } catch { return newState(); } }
+export function load() { try { return clean(JSON.parse(localStorage.getItem(KEY))) ?? fresh(); } catch { return fresh(); } }
 export function save(state) { try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; } }
 export function erase() { try { localStorage.removeItem(KEY); } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ } }

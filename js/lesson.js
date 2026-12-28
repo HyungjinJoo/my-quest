@@ -14,6 +14,11 @@ export function shuffle(list, rng) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+// 달마다 나눈 학습 내용을 배우는 순서대로 하나로 잇는다. 2개월 차 첫 주는 5주차가 된다
+export const joinMonths = months => ({
+  weeks: months.flatMap(m => m.weeks), things: months.flatMap(m => m.things ?? []),
+  letters: Object.assign({}, ...months.map(m => m.letters)), english: Object.assign({}, ...months.map(m => m.english))
+});
 const COUNT = ['영', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
 const READ = ['영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구', '십'];
 const en = t => ({t, lang: 'en-US'});
@@ -73,7 +78,7 @@ export function question(data, id, {choices = 3, rng, week = 1, mode} = {}) {
   }
   if (mode === 'merge') {
     const parts = kind === 'syllables' ? jamo(key) : [...key];
-    if (parts.length > 1) return {...q, type: 'merge', parts, stack: kind === 'syllables' && 'ㅗㅜ'.includes(parts[1]), result: key, pic: kind === 'words' ? picture(data, key) : '',
+    if (parts.length > 1) return {...q, type: 'merge', parts, stack: kind === 'syllables' && 'ㅗㅛㅜㅠㅡ'.includes(parts[1]), result: key, pic: kind === 'words' ? picture(data, key) : '',
       cards: shuffle(parts.map((face, slot) => ({face, slot, sound: slow(kind === 'syllables' ? data.letters[face][1] : face)})), rng), say: [kind === 'syllables' ? '글자 두 개를 붙여서 소리를 만들어 볼까?' : '글자를 차례대로 붙여서 낱말을 만들어 볼까?'], tell: twice(key)};
   }
   const opts = options(key, pool(data, kind), choices, rng, week, data, kind);
@@ -115,10 +120,10 @@ function numQuestions(data, weeks, slot, ask) {
   const sums = [...(weeks.num === 1 ? ['num/c3', 'num/c5'] : []), ...idsOf(data, 'num', weeks.num)];
   return [...take(sums, (slot - 1) * 3, 3), ...take(idsOf(data, 'think', weeks.think), (slot - 1) * 2, 2)].map(id => ask(id));
 }
-// 영어는 한 주에 글자 3개. 4주차는 그동안 배운 글자를 다시 찾는다
+// 영어는 한 주에 글자 3개. 달마다 마지막 주는 그동안 배운 글자를 다시 찾는다
 function engQuestions(data, week, slot, ask) {
   const ids = idsOf(data, 'eng', week), [a, b, c] = ids;
-  if (week === 4 || slot > 3) return take(ids, (slot - 1) * 5, 5).map(id => ask(id));
+  if (week % 4 === 0 || slot > 3) return take(ids, (slot - 1) * 5, 5).map(id => ask(id));
   if (slot === 1) return [ask(a, 'trace'), ask(a), ask(b, 'trace'), ask(b), ask(a)];
   if (slot === 2) return [ask(b, 'trace'), ask(b), ask(a), ask(c, 'trace'), ask(c)];
   return [ask(c, 'trace'), ask(c), ask(b), ask(c), ask(a)];

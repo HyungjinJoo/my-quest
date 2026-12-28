@@ -59,9 +59,9 @@ test('과목마다 하루에 하나, 장비는 그날 첫 퀘스트에만', () =
   assert.equal(R.finishSession(s, 'num', '2027-01-01'), false); assert.equal(s.done, 1); assert.equal(s.quests.eng.done, 0);
   assert.equal(R.finishSession(s, 'num', '2027-01-02'), true); assert.equal(s.done, 2); assert.equal(s.quests.num.done, 2);
 });
-test('5회차를 마치면 그 과목만 주차가 오르고 4에서 멈춘다', () => {
-  const s = R.newState(); s.weeks.num = 4; for (let i = 0; i < 5; i++) R.finishSession(s, 'num', 'd' + i);
-  assert.deepEqual(s.weeks, {han: 1, num: 4, think: 2, eng: 1});
+test('5회차를 마치면 그 과목만 주차가 오르고 마지막 주차 8에서 멈춘다', () => {
+  const s = R.newState(); s.weeks.num = 8; for (let i = 0; i < 5; i++) R.finishSession(s, 'num', 'd' + i);
+  assert.deepEqual(s.weeks, {han: 1, num: 8, think: 2, eng: 1});
 });
 test('사흘 넘게 쉰 과목의 도깨비가 부른다', () => {
   const s = R.newState(); assert.equal(R.lonely(s, '2027-01-01'), null);
