@@ -81,7 +81,7 @@ const VIEW = {
     $('won').innerHTML = ''; redraw($('won'), draw(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
     say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
   },
-  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`)}); }
+  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`), check: () => voice.check(`${me()}, 안녕!`)}); }
 };
 
 /* ---------- 던전 지도 ---------- */
