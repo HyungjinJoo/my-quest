@@ -1,0 +1,179 @@
+// 화면 흐름: 시작 → (처음이면 이름, 영웅) → 마을 → 던전 지도 → 놀이 → 클리어
+import {ANIMALS, CAT, GEAR, draw, goblin, gear, gearIcon, scene, pathColor} from './art.js';
+import * as R from './rules.js';
+import {buildSession} from './lesson.js';
+import {load, save} from './store.js';
+import * as voice from './voice.js';
+import {makeGames} from './games.js';
+import {parentView} from './parent.js';
+
+const $ = id => document.getElementById(id);
+const pause = ms => new Promise(r => setTimeout(r, ms));
+const redraw = (el, html, cls = 'hop') => { el.innerHTML = html; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+let state = load(), data, session, screen = '', visit = 0;
+const keep = next => { state = next; save(state); entitle(); };
+// 시작 화면, 브라우저 탭, 홈 화면에 추가할 때의 이름을 아이 이름으로 맞춘다
+function entitle() {
+  const t = R.titleOf(state.name);
+  $('title').textContent = document.title = t; $('title').style.setProperty('--len', t.length);
+  document.querySelector('meta[name=apple-mobile-web-app-title]').content = t;
+}
+const me = () => R.call(state.name), hero = () => ANIMALS[state.hero];
+
+/* ---------- 고양이 대장의 말. 20초 동안 반응이 없으면 두 번까지 이름을 부른다 ---------- */
+let line = [], idle, nudges = 0;
+function rest() { clearTimeout(idle); if (['map', 'room'].includes(screen) && nudges < 2) idle = setTimeout(() => { nudges++; voice.speak([`${me()}, 같이 해 볼까?`, ...line]).then(rest); }, 20000); }
+function say(parts, shown = '') {
+  line = [parts].flat(); $('talk').textContent = shown || line.map(p => p.t ?? p).join(' ');
+  const done = voice.speak(line); done.then(rest); return done;
+}
+addEventListener('pointerdown', () => { nudges = 0; rest(); }, true);
+
+function show(next) {
+  screen = next; visit++; voice.hush(); clearTimeout(idle); nudges = 0;
+  document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== next; });
+  $('guide').hidden = ['open', 'join', 'parent'].includes(next);
+  $('bg').innerHTML = scene(['town', 'map', 'room'].includes(next) ? next : 'sky', session?.week);
+  VIEW[next]?.();
+}
+
+/* ---------- 화면 ---------- */
+const VIEW = {
+  join() { $('name').value = state.name; $('birth').value = state.birth; hello(); },
+  choose() {
+    // 2023년 설날은 1월 22일. 그 전에 태어났으면 호랑이띠
+    const [y, m, d] = (state.birth || '2023-06-01').split('-').map(Number), tti = (y - (y === 2023 && m === 1 && d < 22 ? 5 : 4)) % 12;
+    $('ring').querySelectorAll('.zo').forEach(b => b.remove());
+    $('ring').insertAdjacentHTML('beforeend', ANIMALS.map((a, i) => { const r = (i * 30 - 90) * Math.PI / 180;
+      return `<button class="zo" data-i="${i}" aria-label="${a.n}" aria-pressed="${i === state.hero}" style="--c:${a.c};left:${50 + 41 * Math.cos(r)}%;top:${50 + 41 * Math.sin(r)}%">${draw(a)}${i === tti ? `<span class="tti">${a.n}띠</span>` : ''}</button>`; }).join(''));
+    $('big').innerHTML = state.hero === null ? '' : draw(hero(), state.wear); $('with').hidden = state.hero === null;
+    say(`${me()}, 누구랑 모험을 떠날까?`);
+  },
+  town() {
+    const open = R.canPlay(state, R.dayKey()), others = ANIMALS.filter((_, i) => i !== state.hero), birthday = state.birth && state.birth.slice(5) === R.dayKey().slice(5);
+    session = buildSession(data, state);
+    $('folks').innerHTML = [[46, 20], [54, 23], [88, 22], [95, 17]].map(([x, b], i) => `<div class="folk" style="left:${x}%;bottom:${b}%">${draw(others[(i * 3 + state.done) % 11])}</div>`).join('');
+    $('me').innerHTML = draw(hero(), state.wear); $('me').classList.toggle('sleepy', !open);
+    $('lv').textContent = `레벨 ${state.done + 1}`; $('start').hidden = !open; $('bag').hidden = !state.done;
+    const hi = birthday ? `${me()}, 생일 축하해!` : `${me()}!`;
+    say(open ? [hi, session.quest] : [hi, '오늘 모험은 끝! 영웅도 쉬어야 해. 내일 또 만나자.']);
+  },
+  closet() {
+    const got = GEAR.slice(0, state.done);
+    $('wearing').innerHTML = draw(hero(), state.wear);
+    $('gears').innerHTML = GEAR.map((g, i) => i < got.length ? `<button class="gear" data-id="${g.id}" aria-label="${g.name}" aria-pressed="${state.wear[g.slot] === g.id}">${gearIcon(g)}</button>` : '<span class="gear none" aria-hidden="true">?</span>').join('');
+    say('무엇을 입어 볼까?');
+  },
+  map() {
+    session = buildSession(data, state);
+    if (state.today?.n !== session.n) { state.today = {n: session.n, did: []}; save(state); }
+    $('road').setAttribute('stroke', pathColor(session.week)); drawRooms();
+    const at = nextRoom(), warm = session.warm.length && !state.today.did.includes('warm');
+    if (warm) say([`${me()}, 친구 도깨비가 길에서 기다리고 있어!`, '반짝이는 친구를 눌러 봐.']);
+    else if (at === 0) say([`여기는 ${session.memory ? '추억의 던전' : session.feast ? '잔칫날 숲길' : session.place}이야.`, '반짝이는 도깨비를 눌러 봐!']);
+    else say([`${me()}, 잘했어! 친구가 생겼어.`, '다음 도깨비를 만나러 가자!']);
+  },
+  clear() {
+    save(state);
+    const g = GEAR[state.done - 1];
+    $('won').innerHTML = ''; redraw($('won'), draw(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
+    say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
+  },
+  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`)}); }
+};
+
+/* ---------- 던전 지도 ---------- */
+const SPOT = [[27, 58], [53, 46], [80, 58]], WARM = [8, 78];
+const nextRoom = () => session.rooms.findIndex((_, i) => !state.today.did.includes(i));
+function drawRooms() {
+  const warm = session.warm.length && !state.today.did.includes('warm'), now = warm ? -1 : nextRoom();
+  $('rooms').innerHTML = (warm ? `<button class="room now warm" data-i="-1" aria-label="친구의 부탁" style="left:${WARM[0]}%;top:${WARM[1]}%">${goblin(session.n % 2 ? 'han' : 'num', 1)}<span class="sign">💌</span></button>` : '')
+    + session.rooms.map((r, i) => { const did = state.today.did.includes(i); return `<button class="room ${i === now ? 'now' : did ? '' : 'later'} ${r.boss ? 'boss' : ''}" data-i="${i}" ${i === now ? '' : 'disabled'} aria-label="${r.title}" style="left:${SPOT[i][0]}%;top:${SPOT[i][1]}%">${goblin(r.key, did ? 1 : 0)}<span class="sign">${r.sign}</span></button>`; }).join('');
+  const i = warm ? 0 : now, [x, y] = i > 0 ? [SPOT[i - 1][0] + 13, SPOT[i - 1][1] + 25] : [warm ? 21 : 9, 90];
+  $('walker').innerHTML = draw(hero(), state.wear); walk(x, y);
+}
+const walk = (x, y) => { $('walker').style.left = `${x}%`; $('walker').style.top = `${y}%`; };
+let walking = false;
+$('rooms').onclick = async e => {
+  const b = e.target.closest('.room.now'); if (!b || walking) return;
+  walking = true; const i = +b.dataset.i, [x, y] = i < 0 ? WARM : SPOT[i]; voice.hush(); walk(x + 10, y + 22); await pause(950); walking = false;
+  if (screen === 'map') playRoom(i);
+};
+
+/* ---------- 놀이 ---------- */
+const PRAISE = ['딩동댕!', '우아, 맞았어!', '정말 잘했어!', '최고야!', '바로 그거야!'];
+let praised = 0;
+const game = makeGames($('board'), {say, async cheer(q) {
+  voice.chime(); await Promise.race([say([PRAISE[praised++ % PRAISE.length], ...(q.tell ?? [])]), pause(6000)]); await pause(250);
+}});
+async function playRoom(i) {
+  const warm = i < 0, room = warm ? {key: 'han', area: null, questions: session.warm} : session.rooms[i], mine = (show('room'), visit), left = () => visit !== mine;
+  $('foe').dataset.key = room.key; $('buddy').innerHTML = draw(hero(), state.wear);
+  const mood = done => { $('foe').innerHTML = goblin(room.key, warm ? 1 : done / room.questions.length * .99); $('stars').innerHTML = room.questions.map((_, k) => `<i class="${k < done ? 'on' : ''}"></i>`).join(''); };
+  mood(0);
+  if (warm) { await say('친구야, 나 좀 도와줘!'); if (left()) return; }
+  if (room.boss) { await say(['내가 바로 대장 도깨비다!', '문제를 다 맞히면 친구가 되어 줄게!']); if (left()) return; }
+  if (room.story) for (const [pic, text] of room.story.pages) {
+    $('board').innerHTML = `<div class="page"><span class="emo">${pic}</span></div><button class="ok" aria-label="다음 장">▶</button>`;
+    say(text); await new Promise(r => { $('board').querySelector('.ok').onclick = r; }); if (left()) return;
+  }
+  const again = []; let scored = 0, right = 0;
+  for (const [k, q] of room.questions.entries()) {
+    const ok = await game(q); if (left()) return;
+    if (q.id && ok !== null) { scored++; if (ok) right++; R.record(state, q.id, q.area, ok, session.n); if (!ok && again.length < 2) again.push(q); }
+    // 따라 쓰기만 한 글자도 다음 복습에 나오도록 남긴다. 맞고 틀림은 세지 않는다
+    else if (q.id && !state.items[q.id]) state.items[q.id] = {area: q.area, step: 0, due: session.n + 1, wrong: 0, last: session.n, mastered: false};
+    save(state); mood(k + 1); redraw($('foe'), $('foe').innerHTML);
+  }
+  if (!warm) for (const q of again) { await say('한 번만 더!'); if (left()) return; await game(q); if (left()) return; }
+  if (room.area && scored) state.choices[room.area] = R.adjustChoices(state.choices[room.area], right / scored);
+  state.today.did.push(warm ? 'warm' : i);
+  redraw($('foe'), goblin(room.key, 1)); $('board').innerHTML = `<div class="show pop friend">${goblin(room.key, 1)}</div>`; voice.chime([523, 659, 784]);
+  const last = !warm && nextRoom() < 0;
+  if (last) { // 마지막 방: 회차를 마치고 장비를 받아 입는다
+    R.finishSession(state, R.dayKey()); const g = GEAR[state.done - 1]; if (g) state.wear[g.slot] = g.id;
+  }
+  save(state);
+  await Promise.race([say(warm ? '고마워! 역시 내 친구야!' : `${me()}, 이제 우리 친구야!`), pause(5000)]); if (left()) return;
+  show(last ? 'clear' : 'map');
+}
+
+/* ---------- 누르기 ---------- */
+const hello = () => { const n = $('name').value.trim(); $('hello').textContent = n ? `“${R.call(n)}, 안녕!”` : '이름을 적으면 이렇게 불러요'; return n; };
+$('name').oninput = hello;
+$('hear').onclick = () => { const n = hello(); if (n) voice.speak(`${R.call(n)}, 안녕!`); else $('name').focus(); };
+$('form').onsubmit = e => { e.preventDefault(); const n = hello(); if (!n) return $('name').focus(); state.name = n; state.birth = $('birth').value; keep(state); show('choose'); };
+$('ring').onclick = e => {
+  const b = e.target.closest('.zo'); if (!b) return;
+  const i = +b.dataset.i, a = ANIMALS[i]; $('with').dataset.i = i;
+  $('ring').querySelectorAll('.zo').forEach(z => z.setAttribute('aria-pressed', z === b));
+  redraw($('big'), draw(a, state.wear)); $('with').hidden = false; say(`${a.cry} 나는 ${R.josa(a.n, '이야', '야')}.`);
+};
+$('with').onclick = () => { if ($('with').dataset.i) state.hero = +$('with').dataset.i; save(state); show('town'); };
+$('start').onclick = () => show('map');
+$('bag').onclick = () => show('closet');
+$('change').onclick = () => show('choose');
+$('gears').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const g = gear(b.dataset.id); if (state.wear[g.slot] === g.id) delete state.wear[g.slot]; else state.wear[g.slot] = g.id;
+  save(state); $('gears').querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', state.wear[gear(x.dataset.id).slot] === x.dataset.id));
+  redraw($('wearing'), draw(hero(), state.wear)); say(`${g.name}!`);
+};
+document.querySelectorAll('.back').forEach(b => { b.onclick = () => show('town'); });
+$('again').onclick = () => say(line, $('talk').textContent);
+// 부모 버튼은 3초 동안 눌러야 열린다
+let hold; const release = () => { clearTimeout(hold); $('grown').classList.remove('hold'); };
+$('grown').onpointerdown = () => { $('grown').classList.add('hold'); hold = setTimeout(() => { release(); show('parent'); }, 3000); };
+$('grown').onpointerup = $('grown').onpointerleave = $('grown').onpointercancel = release;
+document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.hush(); clearTimeout(idle); } else if (screen === 'town') show('town'); });
+
+/* ---------- 시작 ---------- */
+$('cat').innerHTML = draw(CAT); $('openers').innerHTML = [ANIMALS[2], ANIMALS[3], ANIMALS[4]].map(a => draw(a)).join('');
+$('go').onclick = () => { voice.unlock(); show(!state.name ? 'join' : state.hero === null ? 'choose' : 'town'); };
+$('bg').innerHTML = scene('sky'); entitle();
+try {
+  data = await (await fetch('data/month1.json')).json(); await voice.setup(); $('go').disabled = false; $('go').textContent = '시작!';
+} catch { $('go').textContent = '인터넷을 확인한 뒤 다시 열어 주세요'; }
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 없어도 앱은 돌아간다 */ });
+navigator.storage?.persist?.();

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#5cbcff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="열두 띠 모험">
+<title>열두 띠 모험</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap" crossorigin="anonymous">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg id="bg" viewBox="0 0 1200 820" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+<main>
+  <div id="guide" hidden><div id="cat"></div><p id="talk" aria-live="polite"></p><button class="round" id="again" aria-label="다시 듣기"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="#fff"/><path d="M16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button></div>
+
+  <section id="open"><h1 id="title">열두 띠 모험</h1><div id="openers"></div><button class="go" id="go" disabled>준비하고 있어요</button></section>
+
+  <section id="join" hidden><form id="form">
+    <h2>누가 모험을 떠나나요?</h2><p>부모님이 처음 한 번만 적어 주세요. 이 기기에만 저장돼요.</p>
+    <label for="name">부르는 이름 (성은 빼고)<input id="name" maxlength="10" autocomplete="off" placeholder="예: 민준" required></label>
+    <label for="birth">생일 (안 적어도 돼요)<input id="birth" type="date"></label>
+    <div class="hear"><span id="hello"></span><button type="button" class="small" id="hear">들어 보기</button></div>
+    <p class="note">발음이 어색하면 소리 나는 대로 고쳐 적어 주세요.</p>
+    <button class="go">영웅 고르기</button></form></section>
+
+  <section id="choose" hidden><div id="ring"><div id="pick"><div id="big"></div><button class="go" id="with" hidden>같이 갈래!</button></div></div></section>
+
+  <section id="town" hidden><div id="folks"></div><div id="me"></div><div id="lv"></div><button class="go" id="start">퀘스트 출발!</button>
+    <div class="tools"><button class="small" id="bag">장비</button><button class="small" id="grown"><span>부모</span></button></div></section>
+
+  <section id="closet" hidden><div id="wearing"></div><div id="gearbox"><div id="gears"></div><div class="row"><button class="small" id="change">영웅 바꾸기</button><button class="small back">마을로</button></div></div></section>
+  <section id="map" hidden><svg id="lane" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path id="road" d="M-3 90C10 90 14 70 27 64S42 44 53 50 68 76 80 62 94 40 104 40" fill="none" stroke-width="42" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg><div id="rooms"></div><div id="walker"></div><button class="small back">마을로</button></section>
+  <section id="room" hidden><div id="buddy"></div><div id="panel"><div id="board"></div></div><div id="side"><div id="foe"></div><div id="stars"></div></div><button class="small back">마을로</button></section>
+  <section id="clear" hidden><div id="won"></div><button class="go back">마을로 가기</button></section>
+  <section id="parent" hidden></section>
+</main>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
