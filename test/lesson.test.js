@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {buildSession, jamo, idsOf, question, rngFrom} from '../js/lesson.js';
-import {newState, record, finishSession} from '../js/rules.js';
+import {newState, record, finishSession, SUBJECTS} from '../js/rules.js';
 import {hasStrokes} from '../js/strokes.js';
 const data = JSON.parse(readFileSync(new URL('../data/month1.json', import.meta.url)));
 
@@ -12,35 +12,31 @@ function check(q) {
   if (q.type === 'trace') assert.ok(hasStrokes(q.glyph));
   if (q.type === 'math') { assert.equal(q.answer, q.op === '+' ? q.a + q.b : q.a - q.b); assert.ok(q.answer >= 1 && q.answer <= 10 && q.a <= 10); }
 }
-test('20회차와 잔치까지 모두 만들어지고 정답이 보기에 있다', () => {
-  for (const luck of [1, .5, 0]) for (const c of [2, 3, 4]) {
+test('과목마다 20회차와 잔치까지 만들어지고 정답이 보기에 있다', () => {
+  for (const subject in SUBJECTS) for (const luck of [1, .5, 0]) for (const c of [2, 3, 4]) {
     const s = newState(), rng = rngFrom(7);
     for (let n = 1; n <= 23; n++) {
-      for (const a in s.choices) s.choices[a] = c;
-      const ses = buildSession(data, s);
-      assert.equal(ses.rooms.length, 3); assert.ok(ses.warm.length <= 3); if (n === 1) assert.equal(ses.warm.length, 0);
-      for (const r of ses.rooms) if (!['story', 'say'].includes(r.key)) assert.equal(r.questions.length, 5, `${n} ${r.key}`);
-      for (const q of [...ses.warm, ...ses.rooms.flatMap(r => r.questions)]) { check(q); if (q.id) record(s, q.id, q.area, rng() < luck, n); }
-      finishSession(s, 'd' + n);
+      for (const k in s.choices) s.choices[k] = c;
+      const ses = buildSession(data, s, subject), story = subject === 'han' && n % 5 === 0 && n <= 20;
+      assert.deepEqual(ses.rooms.map(r => r.questions.length), story ? [2, 3, 2] : [3, 2], `${subject} ${n}`);
+      assert.equal(ses.rooms.some(r => r.boss), n % 5 === 0 && n <= 20); assert.ok(ses.warm.length <= 2); if (n === 1) assert.equal(ses.warm.length, 0);
+      for (const q of [...ses.warm, ...ses.rooms.flatMap(r => r.questions)]) { check(q); if (q.id) { assert.ok(SUBJECTS[subject].includes(q.area)); record(s, q.id, q.area, rng() < luck, n); } }
+      finishSession(s, subject, 'd' + n);
     }
   }
 });
-test('한 달 동안 모든 글자, 셈, 영어를 한 번 이상 만난다', () => {
-  const s = newState(), seen = new Set();
-  for (let n = 1; n <= 20; n++) { const ses = buildSession(data, s); for (const q of ses.rooms.flatMap(r => r.questions)) if (q.id) { seen.add(q.id); record(s, q.id, q.area, true, n); } finishSession(s, 'd' + n); }
-  const missing = [1, 2, 3, 4].flatMap(w => ['han', 'num', 'think', 'eng'].flatMap(a => idsOf(data, a, w))).filter(id => !seen.has(id));
-  assert.deepEqual(missing, []);
-});
+const playMonth = (s, seen) => { for (const subject in SUBJECTS) while (s.quests[subject].done < 20) { const n = s.quests[subject].done + 1; for (const q of buildSession(data, s, subject).rooms.flatMap(r => r.questions)) if (q.id) { seen.add(q.id); record(s, q.id, q.area, true, n); } finishSession(s, subject, subject + n); } };
+const missing = seen => [1, 2, 3, 4].flatMap(w => ['han', 'num', 'think', 'eng'].flatMap(k => idsOf(data, k, w))).filter(id => !seen.has(id));
+test('한 달 동안 모든 글자, 셈, 영어를 한 번 이상 만난다', () => { const seen = new Set(); playMonth(newState(), seen); assert.deepEqual(missing(seen), []); });
 test('글자와 낱말은 그때까지 배운 자음·모음만 쓴다', () => {
   const known = new Set();
   for (const w of data.weeks) { w.han.letters.forEach(l => known.add(l)); for (const t of [...w.han.syllables, ...w.han.words.map(x => x[0])]) for (const ch of t) for (const j of jamo(ch)) assert.ok(known.has(j), `${t}: ${j}`); }
 });
 test('같은 회차를 다시 열면 같은 문제가 나온다', () => {
-  const s = newState(); assert.deepEqual(buildSession(data, s), buildSession(data, s));
+  const s = newState(); for (const k in SUBJECTS) assert.deepEqual(buildSession(data, s, k), buildSession(data, s, k));
 });
 test('수만 3주차로 옮기면 수 문제만 바뀐다', () => {
-  const s = newState(); s.weeks.num = 3; const ses = buildSession(data, s);
-  assert.ok(ses.rooms[1].questions.slice(2).every(q => idsOf(data, 'num', 3).includes(q.id))); assert.equal(ses.rooms[0].questions[0].id, 'han/ㅏ');
+  const s = newState(); s.weeks.num = 3; assert.ok(buildSession(data, s, 'num').rooms[0].questions.every(q => idsOf(data, 'num', 3).includes(q.id))); assert.equal(buildSession(data, s, 'han').rooms[0].questions[0].id, 'han/ㅏ');
 });
 test('덧셈 읽기에 조사가 맞는다', () => {
   const q = question(data, 'num/2+1', {rng: rngFrom(1)}); assert.deepEqual(q.tell, ['이 더하기 일은 삼!']); assert.deepEqual(question(data, 'num/5-2', {rng: rngFrom(1)}).tell, ['오 빼기 이는 삼!']);

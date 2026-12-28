@@ -1,12 +1,14 @@
 // 부모 화면
-import {AREAS, owner, status, TOTAL, dayKey, slotOf, weekOf} from './rules.js';
+import {AREAS, owner, status, TOTAL, dayKey} from './rules.js';
+import {PLACE} from './lesson.js';
 import {clean, erase} from './store.js';
 
 const label = id => { const k = id.split('/')[1]; return id.startsWith('num/c') ? `${k.slice(1)}개 세기` : id.startsWith('think') ? null : k.replace('-', '−'); };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 export function parentView(root, state, data, {change, close, hello}) {
-  const themes = data.weeks.map(w => w.theme), home = state.done >= 5 ? data.weeks[weekOf(state.done - slotOf(state.done) % 5) - 1] : null;
+  const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
+  const weeksDone = Math.min(4, Math.floor(Math.max(...quests.map(([, q]) => q.done)) / 5)), home = weeksDone ? data.weeks[weeksDone - 1] : null; // 가장 앞선 과목이 마친 주
   const rate = a => { const s = state.stats[a]; return s?.all ? Math.round(s.ok / s.all * 100) : null; };
   const chips = a => {
     const all = Object.entries(state.items).filter(([, it]) => it.area === a), by = {'배우는 중': [], '익숙해짐': [], '익힘': []};
@@ -14,7 +16,7 @@ export function parentView(root, state, data, {change, close, hello}) {
     return Object.entries(by).filter(([, v]) => v.length).map(([k, v]) => `<p><b>${k}</b> ${[...new Map(v)].map(([t, w]) => `<span class="chip ${w > 1 ? 'hard' : ''}">${esc(t)}</span>`).join('')}</p>`).join('') || '<p>아직 시작하지 않았어요.</p>';
   };
   root.innerHTML = `<header><h1>${esc(owner(state.name))} 학습</h1><button class="small" id="p-close">마을로 돌아가기</button></header>
-  <section class="card"><h2>${state.done}번째 퀘스트까지 마쳤어요</h2><div class="bar"><i style="width:${Math.min(100, state.done / TOTAL * 100)}%"></i></div><p>${state.done >= TOTAL ? '1개월 차를 모두 마쳐, 덜 익힌 것을 복습하고 있어요.' : `1개월 차 ${TOTAL}번 중 ${state.done}번, 지금 주제는 “${themes[weekOf(state.done + 1) - 1]}”이에요.`}${state.lastDay ? ` 마지막으로 마친 날은 ${state.lastDay.replaceAll('-', '. ')}.` : ''}</p></section>
+  <section class="card"><h2>${state.done}일 모험했어요</h2>${quests.map(([s, q]) => `<p class="goal"><b>${PLACE[s].name}</b> ${q.done >= TOTAL ? '1개월 차를 마쳐 복습하고 있어요' : `${TOTAL}번 중 ${q.done}번`}<span>${q.last ? `마지막으로 한 날 ${q.last.replaceAll('-', '. ')}.` : '아직 안 했어요'}</span></p><div class="bar"><i style="width:${Math.min(100, q.done / TOTAL * 100)}%"></i></div>`).join('')}<p class="note">과목마다 하루에 한 번씩 할 수 있어요. 생각 놀이는 숫자 동굴에, 이야기와 말하기는 한글 숲의 다섯 번째 모험마다 나와요.</p></section>
   ${home ? `<section class="card home"><h2>함께 할 놀이</h2><p>${home.home}</p></section>` : ''}
   <div class="cards">${Object.entries(AREAS).map(([a, name]) => `<section class="card"><h2>${name}</h2><p class="rate">${rate(a) === null ? '기록 없음' : `처음에 맞힌 비율 <b>${rate(a)}%</b>`}</p>${chips(a)}<label for="wk-${a}">진도 <select id="wk-${a}" data-a="${a}">${themes.map((t, i) => `<option value="${i + 1}" ${state.weeks[a] === i + 1 ? 'selected' : ''}>${i + 1}주차</option>`).join('')}</select></label></section>`).join('')}</div>
   <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 진도를 바꾸면 다음 퀘스트부터 적용돼요.</p>

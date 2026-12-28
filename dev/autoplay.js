@@ -27,16 +27,16 @@ export function step() {
   else if (k === 'math') { const t = [...b.querySelectorAll(b.querySelector('.give') ? '.main .thing' : '.side .thing')].filter(x => !x.disabled); if (t.length) tap(t[0]); else guess(); }
   else guess();
 }
-// 회차를 count 번 진행한다. stop(kind) 가 참이면 그 화면에서 멈춘다
-export async function run(count, stop) {
+// 퀘스트를 count 번 진행한다. 그날 할 과목이 없으면 다음 날로 넘긴다. only 를 주면 그 과목만 한다. stop(kind) 가 참이면 그 화면에서 멈춘다
+export async function run(count, stop, only) {
   for (let i = 0; i < count; i++) {
     for (let t = 0; ; t++) {
       if (t > 6000) throw new Error(`멈춤: ${document.querySelector('main>section:not([hidden])').id} / ${kind()} / ${$('talk').textContent}`);
       const on = id => !$(id).hidden;
-      if (on('town')) { if ($('start').hidden) throw new Error('마을에서 출발할 수 없음'); $('start').click(); }
+      if (on('town')) { const g = document.querySelector(`.gate:not(:disabled)${only ? `[data-s=${only}]` : ''}`); if (g) g.click(); else { nextDay(); log.nights = (log.nights ?? 0) + 1; document.querySelector('#closet .back').click(); } }
       else if (on('map')) document.querySelector('.room.now')?.click();
       else if (on('room')) { if (stop?.(kind())) return 'stopped'; step(); }
-      else if (on('clear')) { log.days++; nextDay(1 + i % 3); $('clear').querySelector('.back').click(); await wait(30); break; }
+      else if (on('clear')) { log.days++; $('clear').querySelector('.back').click(); await wait(30); break; }
       await wait(12);
     }
   }

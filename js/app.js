@@ -1,7 +1,7 @@
-// 화면 흐름: 시작 → (처음이면 이름, 영웅) → 마을 → 던전 지도 → 놀이 → 클리어
+// 화면 흐름: 시작 → (처음이면 이름, 영웅) → 마을에서 과목 고르기 → 던전 지도 → 놀이 → 클리어
 import {ANIMALS, CAT, GEAR, draw, goblin, gear, gearIcon, scene, pathColor} from './art.js';
 import * as R from './rules.js';
-import {buildSession} from './lesson.js';
+import {buildSession, PLACE} from './lesson.js';
 import {load, save} from './store.js';
 import * as voice from './voice.js';
 import {makeGames} from './games.js';
@@ -10,7 +10,7 @@ import {parentView} from './parent.js';
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const redraw = (el, html, cls = 'hop') => { el.innerHTML = html; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
-let state = load(), data, session, screen = '', visit = 0;
+let state = load(), data, session, won = false, screen = '', visit = 0;
 const keep = next => { state = next; save(state); entitle(); };
 // 시작 화면, 브라우저 탭, 홈 화면에 추가할 때의 이름을 아이 이름으로 맞춘다
 function entitle() {
@@ -33,7 +33,7 @@ function show(next) {
   screen = next; visit++; voice.hush(); clearTimeout(idle); nudges = 0;
   document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== next; });
   $('guide').hidden = ['open', 'join', 'parent'].includes(next);
-  $('bg').innerHTML = scene(['town', 'map', 'room'].includes(next) ? next : 'sky', session?.week);
+  $('bg').innerHTML = scene(['town', 'map', 'room'].includes(next) ? next : 'sky', session?.place.ground);
   VIEW[next]?.();
 }
 
@@ -50,13 +50,16 @@ const VIEW = {
     say(`${me()}, 누구랑 모험을 떠날까?`);
   },
   town() {
-    const open = R.canPlay(state, R.dayKey()), others = ANIMALS.filter((_, i) => i !== state.hero), birthday = state.birth && state.birth.slice(5) === R.dayKey().slice(5);
-    session = buildSession(data, state);
-    $('folks').innerHTML = [[46, 20], [54, 23], [88, 22], [95, 17]].map(([x, b], i) => `<div class="folk" style="left:${x}%;bottom:${b}%">${draw(others[(i * 3 + state.done) % 11])}</div>`).join('');
-    $('me').innerHTML = draw(hero(), state.wear); $('me').classList.toggle('sleepy', !open);
-    $('lv').textContent = `레벨 ${state.done + 1}`; $('start').hidden = !open; $('bag').hidden = !state.done;
+    const today = R.dayKey(), open = Object.keys(PLACE).filter(s => R.canPlay(state, s, today)), calling = R.lonely(state, today), others = ANIMALS.filter((_, i) => i !== state.hero), birthday = state.birth && state.birth.slice(5) === today.slice(5);
+    $('folks').innerHTML = [[49, 7], [57, 3], [65, 7]].map(([x, b], i) => `<div class="folk" style="left:${x}%;--b:${b}%">${draw(others[(i * 3 + state.done) % 11])}</div>`).join('');
+    $('me').innerHTML = draw(hero(), state.wear); $('me').classList.toggle('sleepy', !open.length);
+    $('lv').textContent = `레벨 ${state.done + 1}`; $('bag').hidden = !state.done;
+    $('gates').innerHTML = Object.entries(PLACE).map(([s, p]) => { const can = open.includes(s);
+      return `<button class="gate ${s === calling ? 'calling' : ''}" data-s="${s}" ${can ? '' : 'disabled'} aria-label="${p.name}${can ? '' : ', 오늘은 끝'}">${goblin(s, can ? 0 : 1)}<span class="sign">${p.sign}</span><span class="nth">${can ? `${state.quests[s].done + 1}번째 모험` : '오늘은 끝! ⭐'}</span></button>`; }).join('');
     const hi = birthday ? `${me()}, 생일 축하해!` : `${me()}!`;
-    say(open ? [hi, session.quest] : [hi, '오늘 모험은 끝! 영웅도 쉬어야 해. 내일 또 만나자.']);
+    say(!open.length ? [hi, '오늘 모험은 끝! 영웅도 쉬어야 해. 내일 또 만나자.']
+      : calling ? [hi, `${PLACE[calling].name} 도깨비가 같이 놀고 싶대!`]
+      : open.length < 3 ? [hi, '더 놀고 싶으면 골라 봐. 쉬어도 좋아!'] : [hi, '오늘은 어디로 갈까?']);
   },
   closet() {
     const got = GEAR.slice(0, state.done);
@@ -65,17 +68,16 @@ const VIEW = {
     say('무엇을 입어 볼까?');
   },
   map() {
-    session = buildSession(data, state);
-    if (state.today?.n !== session.n) { state.today = {n: session.n, did: []}; save(state); }
-    $('road').setAttribute('stroke', pathColor(session.week)); drawRooms();
-    const at = nextRoom(), warm = session.warm.length && !state.today.did.includes('warm');
+    session = buildSession(data, state, session.subject);
+    $('road').setAttribute('stroke', pathColor(session.place.ground)); drawRooms();
+    const at = nextRoom(), warm = session.warm.length && !did().includes('warm');
     if (warm) say([`${me()}, 친구 도깨비가 길에서 기다리고 있어!`, '반짝이는 친구를 눌러 봐.']);
-    else if (at === 0) say([`여기는 ${session.memory ? '추억의 던전' : session.feast ? '잔칫날 숲길' : session.place}이야.`, '반짝이는 도깨비를 눌러 봐!']);
+    else if (at === 0) say([session.feast ? '친구가 된 도깨비들이 잔치를 연대!' : `여기는 ${R.josa(session.place.name, '이야', '야')}.`, session.rooms.some(r => r.boss) ? '오늘은 대장 도깨비도 기다리고 있어!' : '반짝이는 도깨비를 눌러 봐!']);
     else say([`${me()}, 잘했어! 친구가 생겼어.`, '다음 도깨비를 만나러 가자!']);
   },
   clear() {
     save(state);
-    const g = GEAR[state.done - 1];
+    const g = won && GEAR[state.done - 1];
     $('won').innerHTML = ''; redraw($('won'), draw(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
     say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
   },
@@ -83,12 +85,12 @@ const VIEW = {
 };
 
 /* ---------- 던전 지도 ---------- */
-const SPOT = [[27, 58], [53, 46], [80, 58]], WARM = [8, 78];
-const nextRoom = () => session.rooms.findIndex((_, i) => !state.today.did.includes(i));
+const SPOTS = {2: [[33, 58], [76, 60]], 3: [[27, 58], [53, 46], [80, 58]]}, WARM = [8, 78];
+const did = () => state.quests[session.subject].did, nextRoom = () => session.rooms.findIndex((_, i) => !did().includes(i));
 function drawRooms() {
-  const warm = session.warm.length && !state.today.did.includes('warm'), now = warm ? -1 : nextRoom();
-  $('rooms').innerHTML = (warm ? `<button class="room now warm" data-i="-1" aria-label="친구의 부탁" style="left:${WARM[0]}%;top:${WARM[1]}%">${goblin(session.n % 2 ? 'han' : 'num', 1)}<span class="sign">💌</span></button>` : '')
-    + session.rooms.map((r, i) => { const did = state.today.did.includes(i); return `<button class="room ${i === now ? 'now' : did ? '' : 'later'} ${r.boss ? 'boss' : ''}" data-i="${i}" ${i === now ? '' : 'disabled'} aria-label="${r.title}" style="left:${SPOT[i][0]}%;top:${SPOT[i][1]}%">${goblin(r.key, did ? 1 : 0)}<span class="sign">${r.sign}</span></button>`; }).join('');
+  const SPOT = SPOTS[session.rooms.length], warm = session.warm.length && !did().includes('warm'), now = warm ? -1 : nextRoom();
+  $('rooms').innerHTML = (warm ? `<button class="room now warm" data-i="-1" aria-label="친구의 부탁" style="left:${WARM[0]}%;top:${WARM[1]}%">${goblin(session.subject, 1)}<span class="sign">💌</span></button>` : '')
+    + session.rooms.map((r, i) => { const done = did().includes(i); return `<button class="room ${i === now ? 'now' : done ? '' : 'later'} ${r.boss ? 'boss' : ''}" data-i="${i}" ${i === now ? '' : 'disabled'} aria-label="${r.title}" style="left:${SPOT[i][0]}%;top:${SPOT[i][1]}%">${goblin(r.key, done ? 1 : 0)}<span class="sign">${r.sign}</span></button>`; }).join('');
   const i = warm ? 0 : now, [x, y] = i > 0 ? [SPOT[i - 1][0] + 13, SPOT[i - 1][1] + 25] : [warm ? 21 : 9, 90];
   $('walker').innerHTML = draw(hero(), state.wear); walk(x, y);
 }
@@ -96,7 +98,7 @@ const walk = (x, y) => { $('walker').style.left = `${x}%`; $('walker').style.top
 let walking = false;
 $('rooms').onclick = async e => {
   const b = e.target.closest('.room.now'); if (!b || walking) return;
-  walking = true; const i = +b.dataset.i, [x, y] = i < 0 ? WARM : SPOT[i]; voice.hush(); walk(x + 10, y + 22); await pause(950); walking = false;
+  walking = true; const i = +b.dataset.i, [x, y] = i < 0 ? WARM : SPOTS[session.rooms.length][i]; voice.hush(); walk(x + 10, y + 22); await pause(950); walking = false;
   if (screen === 'map') playRoom(i);
 };
 
@@ -107,7 +109,7 @@ const game = makeGames($('board'), {say, async cheer(q) {
   voice.chime(); await Promise.race([say([PRAISE[praised++ % PRAISE.length], ...(q.tell ?? [])]), pause(6000)]); await pause(250);
 }});
 async function playRoom(i) {
-  const warm = i < 0, room = warm ? {key: 'han', area: null, questions: session.warm} : session.rooms[i], mine = (show('room'), visit), left = () => visit !== mine;
+  const warm = i < 0, room = warm ? {key: session.subject, questions: session.warm} : session.rooms[i], mine = (show('room'), visit), left = () => visit !== mine;
   $('foe').dataset.key = room.key; $('buddy').innerHTML = draw(hero(), state.wear);
   const mood = done => { $('foe').innerHTML = goblin(room.key, warm ? 1 : done / room.questions.length * .99); $('stars').innerHTML = room.questions.map((_, k) => `<i class="${k < done ? 'on' : ''}"></i>`).join(''); };
   mood(0);
@@ -126,12 +128,14 @@ async function playRoom(i) {
     save(state); mood(k + 1); redraw($('foe'), $('foe').innerHTML);
   }
   if (!warm) for (const q of again) { await say('한 번만 더!'); if (left()) return; await game(q); if (left()) return; }
-  if (room.area && scored) state.choices[room.area] = R.adjustChoices(state.choices[room.area], right / scored);
-  state.today.did.push(warm ? 'warm' : i);
+  // 방 하나에는 한 영역만 있다. 한 문제만으로는 난이도를 바꾸지 않는다
+  const area = room.questions[0].area;
+  if (!warm && scored > 1) state.choices[area] = R.adjustChoices(state.choices[area], right / scored);
+  did().push(warm ? 'warm' : i);
   redraw($('foe'), goblin(room.key, 1)); $('board').innerHTML = `<div class="show pop friend">${goblin(room.key, 1)}</div>`; voice.chime([523, 659, 784]);
   const last = !warm && nextRoom() < 0;
-  if (last) { // 마지막 방: 회차를 마치고 장비를 받아 입는다
-    R.finishSession(state, R.dayKey()); const g = GEAR[state.done - 1]; if (g) state.wear[g.slot] = g.id;
+  if (last) { // 마지막 방: 회차를 마친다. 그날 첫 퀘스트였으면 장비를 받아 입는다
+    won = R.finishSession(state, session.subject, R.dayKey()); const g = won && GEAR[state.done - 1]; if (g) state.wear[g.slot] = g.id;
   }
   save(state);
   await Promise.race([say(warm ? '고마워! 역시 내 친구야!' : `${me()}, 이제 우리 친구야!`), pause(5000)]); if (left()) return;
@@ -150,7 +154,7 @@ $('ring').onclick = e => {
   redraw($('big'), draw(a, state.wear)); $('with').hidden = false; say(`${a.cry} 나는 ${R.josa(a.n, '이야', '야')}.`);
 };
 $('with').onclick = () => { if ($('with').dataset.i) state.hero = +$('with').dataset.i; save(state); show('town'); };
-$('start').onclick = () => show('map');
+$('gates').onclick = e => { const b = e.target.closest('.gate'); if (b) { session = buildSession(data, state, b.dataset.s); show('map'); } };
 $('bag').onclick = () => show('closet');
 $('change').onclick = () => show('choose');
 $('gears').onclick = e => {
