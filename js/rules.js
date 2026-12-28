@@ -8,12 +8,13 @@ export const TOTAL = MONTH * 2;         // 지금 준비된 회차 수. 2개월 
 export const LAST_WEEK = TOTAL / 5;
 
 /* done, lastDay: 모험한 날 수와 마지막 날. 그날 첫 퀘스트를 마치면 하나 오르고 장비를 받는다
+   home: 집에서 하는 모험을 마친 날. {주차: 날짜}
    quests: 과목마다 마친 회차(done), 마지막으로 마친 날(last), 지금 회차에서 끝낸 방(did) */
 export const newState = () => ({
   v: 1, name: '', birth: '', hero: null, done: 0, lastDay: '',
   quests: Object.fromEntries(Object.keys(SUBJECTS).map(s => [s, {done: 0, last: '', did: []}])),
   weeks: {han: 1, num: 1, think: 1, eng: 1}, choices: {han: 3, num: 3, think: 3, eng: 3},
-  items: {}, stats: {}, wear: {}
+  items: {}, stats: {}, wear: {}, home: {}
 });
 
 export function hasBatchim(word) {
@@ -39,6 +40,13 @@ export function lonely(state, today) {
 }
 export const slotOf = n => (n - 1) % 5 + 1;
 export const weekOf = n => Math.min(LAST_WEEK, Math.ceil(n / 5));
+
+// 집에서 하는 모험: 숫자 동굴에서 한 주(5회차)를 마칠 때마다 하나씩 열린다. 지금은 1개월 차의 4주만 있다
+export const HOME_WEEKS = 4;
+export const homeOpen = state => Math.min(HOME_WEEKS, Math.floor(state.quests.num.done / 5));
+// 열린 것 가운데 아직 안 한 가장 앞 주차. 없으면 null
+export const homeNext = state => Array.from({length: homeOpen(state)}, (_, i) => i + 1).find(w => !state.home[w]) ?? null;
+export const homeCount = state => Object.keys(state.home).length;
 
 // 같은 것을 배우는 문제 묶음. 셈은 세기, 5까지와 10까지의 더하기·빼기, 생각은 주차별 놀이. 글자와 낱말은 하나하나가 따로다
 export function skillOf(id) {

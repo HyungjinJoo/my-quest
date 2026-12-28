@@ -1,5 +1,6 @@
 // 화면 흐름: 시작 → (처음이면 이름, 영웅) → 마을에서 과목 고르기 → 던전 지도 → 놀이 → 클리어
-import {ANIMALS, CAT, GEAR, draw, goblin, gear, gearIcon, scene, pathColor} from './art.js';
+// 마을의 집을 누르면: 집에서 하는 모험(home) → 창문에 불 켜기(lit)
+import {ANIMALS, CAT, GEAR, draw, goblin, gear, gearIcon, scene, pathColor, homeHouse} from './art.js';
 import * as R from './rules.js';
 import {buildSession, joinMonths, PLACE} from './lesson.js';
 import {load, save} from './store.js';
@@ -34,7 +35,7 @@ function show(next) {
   screen = next; visit++; voice.hush(); clearTimeout(idle); nudges = 0;
   document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== next; });
   $('guide').hidden = ['open', 'join', 'parent'].includes(next);
-  $('bg').innerHTML = scene(['town', 'map', 'room'].includes(next) ? next : 'sky', session?.place.ground);
+  $('bg').innerHTML = scene(['town', 'map', 'room'].includes(next) ? next : next === 'home' ? 'town' : 'sky', session?.place.ground);
   VIEW[next]?.();
 }
 
@@ -57,9 +58,13 @@ const VIEW = {
     $('lv').textContent = `레벨 ${state.done + 1}`; $('bag').hidden = !state.done;
     $('gates').innerHTML = Object.entries(PLACE).map(([s, p]) => { const can = open.includes(s);
       return `<button class="gate ${s === calling ? 'calling' : ''}" data-s="${s}" ${can ? '' : 'disabled'} aria-label="${p.name}${can ? '' : ', 오늘은 끝'}">${goblin(s, can ? 0 : 1)}<span class="sign">${p.sign}</span><span class="nth">${can ? `${state.quests[s].done + 1}번째 모험` : '오늘은 끝! ⭐'}</span></button>`; }).join('');
+    const task = R.homeNext(state); $('house').hidden = !R.homeOpen(state); $('house').classList.toggle('wait', !!task);
+    $('house').innerHTML = `${homeHouse(R.homeCount(state))}<span class="sign">집</span>`; $('house').setAttribute('aria-label', task ? '집에서 하는 모험' : '우리 집');
     const hi = birthday ? `${me()}, 생일 축하해!` : `${me()}!`;
-    say(!open.length ? [hi, '오늘 모험은 끝! 영웅도 쉬어야 해. 내일 또 만나자.']
+    say(!open.length && task ? [hi, '여기 모험은 오늘 끝! 이제 집에서 하는 모험을 해 볼까?']
+      : !open.length ? [hi, '오늘 모험은 끝! 영웅도 쉬어야 해. 내일 또 만나자.']
       : calling ? [hi, `${PLACE[calling].name} 도깨비가 같이 놀고 싶대!`]
+      : task ? [hi, '오늘은 어디로 갈까?', '집에서 하는 모험도 있어!']
       : open.length < 3 ? [hi, '더 놀고 싶으면 골라 봐. 쉬어도 좋아!'] : [hi, '오늘은 어디로 갈까?']);
   },
   closet() {
@@ -75,6 +80,18 @@ const VIEW = {
     if (warm) say([`${me()}, 친구 도깨비가 길에서 기다리고 있어!`, '반짝이는 친구를 눌러 봐.']);
     else if (at === 0) say([session.feast ? '친구가 된 도깨비들이 잔치를 연대!' : `여기는 ${R.josa(session.place.name, '이야', '야')}.`, session.rooms.some(r => r.boss) ? '오늘은 대장 도깨비도 기다리고 있어!' : '반짝이는 도깨비를 눌러 봐!']);
     else say([`${me()}, 잘했어! 친구가 생겼어.`, '다음 도깨비를 만나러 가자!']);
+  },
+  // 집에서 하는 모험. 단계를 누르면 읽어 준다
+  home() {
+    const h = data.weeks[R.homeNext(state) - 1].home;
+    $('steps').innerHTML = h.steps.map((t, i) => `<button class="step" data-i="${i}"><i>${i + 1}</i><span class="heaps ${t.pic.join(' ').split(' ').length > 2 ? 'many' : ''}">${t.pic.map(p => `<span class="heap">${p.split(' ').map(e => `<span class="emo">${e}</span>`).join('')}</span>`).join('')}</span><span>${t.name}</span></button>`).join('');
+    $('need').innerHTML = `준비물: ${h.need}<br>다 하면 부모님이 3초 동안 눌러 주세요.`; $('asker').innerHTML = goblin('num', .6);
+    say([`${me()}, 집에서 하는 모험이야!`, h.say]);
+  },
+  lit() {
+    const n = R.homeCount(state);
+    redraw($('glow'), homeHouse(n)); voice.chime([523, 659, 784, 1047]);
+    say([`${me()}, 해냈어!`, n === 4 ? '우리 집 창문이 모두 환해졌어!' : '우리 집 창문에 불이 켜졌어!']);
   },
   clear() {
     save(state);
@@ -166,10 +183,20 @@ $('gears').onclick = e => {
 };
 document.querySelectorAll('.back').forEach(b => { b.onclick = () => show('town'); });
 $('again').onclick = () => say(line, $('talk').textContent);
-// 부모 버튼은 3초 동안 눌러야 열린다
-let hold; const release = () => { clearTimeout(hold); $('grown').classList.remove('hold'); };
-$('grown').onpointerdown = () => { $('grown').classList.add('hold'); hold = setTimeout(() => { release(); show('parent'); }, 3000); };
-$('grown').onpointerup = $('grown').onpointerleave = $('grown').onpointercancel = release;
+$('house').onclick = () => {
+  if (R.homeNext(state)) show('home');
+  else say(R.homeCount(state) === 4 ? '우리 집 창문이 모두 환해!' : '다음 집 모험은 숫자 동굴에서 더 놀면 열려!');
+};
+$('steps').onclick = e => { const b = e.target.closest('.step'); if (b) say(data.weeks[R.homeNext(state) - 1].home.steps[b.dataset.i].say); };
+// 아이가 실수로 누르지 않게 3초 동안 눌러야 하는 단추
+function holdFor(el, act) {
+  let timer; const release = () => { clearTimeout(timer); el.classList.remove('hold'); };
+  el.onpointerdown = () => { release(); el.classList.add('hold'); timer = setTimeout(() => { release(); act(); }, 3000); };
+  el.onpointerup = el.onpointerleave = el.onpointercancel = release;
+}
+holdFor($('grown'), () => show('parent'));
+holdFor($('did'), () => { if (screen !== 'home') return; state.home[R.homeNext(state)] = R.dayKey(); save(state); show('lit'); });
+$('did').onclick = () => { if (screen === 'home') say('다 했으면 부모님이 꾹 눌러 주세요!'); };
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.hush(); clearTimeout(idle); } else if (screen === 'town') show('town'); });
 

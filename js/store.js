@@ -38,6 +38,8 @@ export function clean(raw) {
   s.items = Object.fromEntries(Object.entries(raw.items).filter(([id, it]) => /^(han|num|think|eng)\/.+/.test(id) && it && it.area === id.split('/')[0] && Number.isInteger(it.step) && Number.isInteger(it.due)));
   s.stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   s.wear = raw.wear && typeof raw.wear === 'object' ? raw.wear : {};
+  // 집에서 하는 모험이 생기기 전의 기록에는 이 칸이 없다. 없거나 잘못된 값은 '아직 안 함'으로 읽는다
+  s.home = Object.fromEntries([1, 2, 3, 4].map(w => [w, day(raw.home?.[w])]).filter(([, d]) => d));
   s.quests = newState().quests; delete s.today;
   if (!raw.quests) split(s);
   else for (const k in SUBJECTS) {

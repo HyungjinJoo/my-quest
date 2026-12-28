@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {buildSession, joinMonths, jamo, idsOf, question, rngFrom} from '../js/lesson.js';
-import {newState, record, finishSession, SUBJECTS} from '../js/rules.js';
+import {newState, record, finishSession, SUBJECTS, HOME_WEEKS} from '../js/rules.js';
 import {hasStrokes} from '../js/strokes.js';
 import {clean} from '../js/store.js';
 const data = joinMonths([1, 2].map(m => JSON.parse(readFileSync(new URL(`../data/month${m}.json`, import.meta.url)))));
@@ -83,4 +83,7 @@ test('잔치를 하던 예전 기록을 옮겨 2개월 차를 마쳐도 숫자 �
   assert.equal(s.quests.num.done, 20); assert.equal(buildSession(data, s, 'num').rooms[0].questions[0].id, 'num/1+5');
   playNum(s, 40); assert.ok(before.every(id => id in s.items)); assert.equal(Object.keys(s.items).length, 88 + 84);
   assert.ok(behind(s) <= 86, `밀림 ${behind(s)}`);
+});
+test('집 모험은 주마다 하나, 세 단계이고 빈칸이 없다', () => {
+  for (const {home: h} of data.weeks.slice(0, HOME_WEEKS)) { assert.ok(h.title && h.need && h.say && h.tip && h.more); assert.equal(h.steps.length, 3); for (const t of h.steps) assert.ok(t.pic.length && t.pic.every(Boolean) && t.name && t.say); }
 });

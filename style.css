@@ -71,10 +71,29 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .nth{display:inline-block;margin-top:6px;padding:2px 10px;background:#fff;border-radius:99px;font-size:clamp(13px,2.5vmin,20px);white-space:nowrap}
 .tools{position:absolute;right:20px;bottom:18px;display:flex;gap:12px}
 #bag{font-size:24px;min-width:90px;min-height:80px;background:var(--yellow);box-shadow:0 5px 0 #dba41d}
-#grown{position:relative;overflow:hidden;align-self:end}
-#grown::before{content:"";position:absolute;inset:0;background:var(--yellow);transform:scaleX(0);transform-origin:left}
-#grown.hold::before{transform:none;transition:transform 3s linear}
-#grown span{position:relative}
+#grown{align-self:end}
+/* 부모가 3초 눌러야 하는 단추. 누르는 동안 색이 차오른다 */
+.press{position:relative;overflow:hidden}
+.press::before{content:"";position:absolute;inset:0;background:var(--yellow);transform:scaleX(0);transform-origin:left}
+.go.press::before{background:#cf3769}
+.press.hold::before{transform:none;transition:transform 3s linear}
+.press span{position:relative}
+/* 집에서 하는 모험 */
+#house{position:absolute;right:225px;bottom:14px;width:clamp(76px,12.5vmin,140px);background:none;padding:0}
+#house.wait{animation:call 1.5s infinite}
+#house .sign{font-size:20px;margin-top:-6%}
+#house.wait .sign{background:var(--yellow)}
+#home{display:grid;grid-template-columns:1fr 20vw;gap:2vw;align-items:end;padding:18.5vmin 3vw 3vmin 15vw}
+#plan{align-self:stretch;background:#fff;border-radius:40px;box-shadow:0 9px 0 var(--edge);padding:2.5vmin;display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;gap:1.5vmin;text-align:center;--u:clamp(64px,13vmin,120px)}
+#steps{display:grid;grid-template-columns:repeat(3,1fr);gap:2vmin;width:100%}
+.step{position:relative;display:grid;place-items:center;align-content:space-evenly;min-height:34vmin;padding:2vmin 1vmin;background:#e4f3ff;border-radius:30px;box-shadow:0 7px 0 #bcdcf3;font-size:clamp(20px,3.4vmin,30px);line-height:1.2}
+.step i{position:absolute;left:-6px;top:-8px;width:44px;height:44px;border-radius:50%;background:var(--blue);color:#fff;font-style:normal;font-size:26px;display:grid;place-items:center}
+.heaps{display:flex;justify-content:center;align-items:center;gap:3vmin}
+.heap{display:flex;flex-wrap:wrap;justify-content:center;max-width:calc(var(--u)*1.1)}
+.heaps.many .emo{font-size:calc(var(--u)*.34)}
+#asker{padding-bottom:84px}
+#lit{display:grid;place-content:center;justify-items:center;gap:3vmin;padding-top:15vmin}
+#glow{width:min(52vmin,70vw)}
 
 #closet{display:grid;grid-template-columns:2fr 3fr;gap:3vmin;align-items:center;padding:17vmin 4vmin 3vmin}
 #wearing svg{max-height:66vh;width:100%}
@@ -178,6 +197,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 #parent h2{font-size:26px}
 #parent .card{position:static;background:#fff;border-radius:22px;padding:20px 22px;display:grid;gap:12px;align-content:start}
 #parent .home{background:#ffeeb0}
+#parent ol{margin:0;padding-left:1.4em}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:18px}
 #parent .small{background:#dcecff;box-shadow:none}
 #parent .danger{background:#ffdbe5}
@@ -206,6 +226,12 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 @media (orientation:portrait){
   #gates{left:3%;right:3%;bottom:auto;top:34%}
   .folk{bottom:calc(var(--b) + 15%)}
+  #house{right:20px;bottom:112px;width:clamp(92px,17vmin,140px)}
+  #home{grid-template-columns:1fr;grid-template-rows:1fr auto;padding:max(22vmin,136px) 3vw 3vmin}
+  #steps{grid-template-columns:1fr}
+  .heaps{padding-left:22px;gap:2vmin}
+  .step{grid-template-columns:2fr 3fr;min-height:0;height:clamp(84px,14vh,170px)}
+  #asker{width:26vmin;margin-left:auto;padding:0}
   #room{grid-template-columns:1fr 1fr;grid-template-rows:1fr auto;padding-top:19vmin}
   #panel{grid-column:1/-1}
   #buddy{grid-row:2;width:24vmin;margin-left:auto;padding:0}

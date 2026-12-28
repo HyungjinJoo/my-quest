@@ -1,5 +1,5 @@
 // 부모 화면
-import {AREAS, owner, status, TOTAL, dayKey} from './rules.js';
+import {AREAS, owner, status, TOTAL, dayKey, homeOpen, homeNext, homeCount, HOME_WEEKS} from './rules.js';
 import {PLACE} from './lesson.js';
 import {clean, erase} from './store.js';
 import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from './family.js';
@@ -79,7 +79,8 @@ function familyCard(card, nameOf) {
 
 export function parentView(root, state, data, {change, close, hello, check}) {
   const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
-  const weeksDone = Math.min(data.weeks.length, Math.floor(Math.max(...quests.map(([, q]) => q.done)) / 5)), home = weeksDone ? data.weeks[weeksDone - 1] : null; // 가장 앞선 과목이 마친 주
+  const homeWeek = homeNext(state) ?? homeOpen(state), home = homeWeek ? data.weeks[homeWeek - 1].home : null; // 지금 할 집 모험. 다 했으면 마지막에 한 것
+  const weeksDone = Math.min(data.weeks.length, Math.floor(Math.max(...quests.map(([, q]) => q.done)) / 5)), play = weeksDone > HOME_WEEKS ? data.weeks[weeksDone - 1].home : null; // 집 모험이 없는 5주차부터는 가장 앞선 과목이 마친 주의 놀이 글을 보여 준다
   const rate = a => { const s = state.stats[a]; return s?.all ? Math.round(s.ok / s.all * 100) : null; };
   const chips = a => {
     const all = Object.entries(state.items).filter(([, it]) => it.area === a), by = {'배우는 중': [], '익숙해짐': [], '익힘': []};
@@ -88,7 +89,8 @@ export function parentView(root, state, data, {change, close, hello, check}) {
   };
   root.innerHTML = `<header><h1>${esc(owner(state.name))} 학습</h1><button class="small" id="p-close">마을로 돌아가기</button></header>
   <section class="card"><h2>${state.done}일 모험했어요</h2>${quests.map(([s, q]) => `<p class="goal"><b>${PLACE[s].name}</b> ${q.done >= TOTAL ? '2개월 차까지 마쳐 복습하고 있어요' : `${TOTAL}번 중 ${q.done}번`}<span>${q.last ? `마지막으로 한 날 ${q.last.replaceAll('-', '. ')}.` : '아직 안 했어요'}</span></p><div class="bar"><i style="width:${Math.min(100, q.done / TOTAL * 100)}%"></i></div>`).join('')}<p class="note">과목마다 하루에 한 번씩 할 수 있어요. 생각 놀이는 숫자 동굴에, 이야기와 말하기는 한글 숲의 다섯 번째 모험마다 나와요.</p></section>
-  ${home ? `<section class="card home"><h2>함께 할 놀이</h2><p>${home.home}</p></section>` : ''}
+  ${home ? `<section class="card home"><h2>집 모험: ${home.title}</h2><p><b>준비물</b> ${home.need}</p><ol>${home.steps.map(t => `<li>${t.say}</li>`).join('')}</ol><p><b>안전하게</b> ${home.tip} 동전, 구슬, 자석처럼 작은 물건은 쓰지 마세요.</p><p><b>더 하고 싶으면</b> ${home.more}</p><p class="note">${state.home[homeWeek] ? `${state.home[homeWeek].replaceAll('-', '. ')}.에 마쳤어요.` : '마을의 ‘집’을 누르면 아이와 함께 할 수 있어요. 마치면 ‘다 했어요!’를 3초 눌러 주세요.'} 지금까지 4개 중 ${homeCount(state)}개를 했어요. 숫자 동굴에서 모험을 다섯 번 할 때마다 하나씩, 스무 번째까지 열려요.</p></section>` : ''}
+  ${play ? `<section class="card home"><h2>함께 할 놀이</h2><p>${play}</p></section>` : ''}
   <div class="cards">${Object.entries(AREAS).map(([a, name]) => `<section class="card"><h2>${name}</h2><p class="rate">${rate(a) === null ? '기록 없음' : `처음에 맞힌 비율 <b>${rate(a)}%</b>`}</p>${chips(a)}<label for="wk-${a}">진도 <select id="wk-${a}" data-a="${a}">${themes.map((t, i) => `<option value="${i + 1}" ${state.weeks[a] === i + 1 ? 'selected' : ''}>${i + 1}주차</option>`).join('')}</select></label></section>`).join('')}</div>
   <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 진도를 바꾸면 다음 퀘스트부터 적용돼요.</p>
   <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form></section>

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync, readdirSync} from 'node:fs';
 import {clean, fresh} from '../js/store.js';
-import {newState, record, finishSession, SUBJECTS} from '../js/rules.js';
+import {newState, record, finishSession, SUBJECTS, homeNext, homeOpen} from '../js/rules.js';
 const at = p => new URL('../' + p, import.meta.url);
 
 test('내보낸 기록을 그대로 다시 읽는다', () => {
@@ -41,6 +41,19 @@ test('2개월 차를 배우는 중이거나 마친 기록은 되돌리지 않는
   const s = {...fresh(), name: '서아'};
   for (let i = 1; i <= 43; i++) { for (const k in SUBJECTS) finishSession(s, k, `2027-01-${String(i % 28 + 1).padStart(2, '0')}`); assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s); }
   assert.equal(s.quests.han.done, 43); assert.equal(s.weeks.han, 8);
+});
+test('집 모험이 없던 기록도 그대로 열리고, 마친 날은 다시 읽는다', () => {
+  const s = {...fresh(), name: '서아', done: 7}; s.quests.num.done = 6; const old = JSON.parse(JSON.stringify(s)); delete old.home;
+  assert.deepEqual(clean(old), s); assert.equal(homeNext(clean(old)), 1);
+  s.home = {1: '2027-01-02'}; assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s);
+  assert.deepEqual(clean({...s, home: {1: '<b>', 2: '2027-01-03', 9: '2027-01-04'}}).home, {2: '2027-01-03'});
+  for (const bad of [null, 3, 'x', []]) assert.deepEqual(clean({...s, home: bad}).home, {});
+});
+test('2개월 차로 옮긴 기록과 40회차를 마친 기록에서도 집 모험은 4개까지만 열린다', () => {
+  const old = {...newState(), name: '서아'}; old.quests.num.done = 26; delete old.home;
+  const s = clean(JSON.parse(JSON.stringify(old))); assert.equal(s.quests.num.done, 20); assert.equal(homeOpen(s), 4); assert.equal(homeNext(s), 1);
+  s.home = {1: '2027-01-02', 2: '2027-01-03', 3: '2027-01-04', 4: '2027-01-05'};
+  for (const n of [20, 25, 40, 43]) { s.quests.num.done = n; assert.equal(homeOpen(s), 4); assert.equal(homeNext(s), null); assert.deepEqual(clean(JSON.parse(JSON.stringify(s))).home, s.home); }
 });
 test('인터넷 없이 열 때 필요한 파일이 빠짐없이 목록에 있다', () => {
   const list = readFileSync(at('sw.js'), 'utf8').match(/FILES = \[(.*?)\]/s)[1].match(/'([^']+)'/g).map(s => s.slice(1, -1));

@@ -63,6 +63,12 @@ test('5회차를 마치면 그 과목만 주차가 오르고 마지막 주차 8�
   const s = R.newState(); s.weeks.num = 8; for (let i = 0; i < 5; i++) R.finishSession(s, 'num', 'd' + i);
   assert.deepEqual(s.weeks, {han: 1, num: 8, think: 2, eng: 1});
 });
+test('집 모험은 숫자 동굴 5회차마다 하나씩, 안 한 것부터 나온다', () => {
+  const s = R.newState(); s.quests.han.done = 20; assert.equal(R.homeNext(s), null);
+  s.quests.num.done = 4; assert.equal(R.homeNext(s), null); s.quests.num.done = 5; assert.equal(R.homeNext(s), 1);
+  s.home[1] = '2027-01-01'; assert.equal(R.homeNext(s), null); s.quests.num.done = 27; assert.equal(R.homeOpen(s), 4); assert.equal(R.homeNext(s), 2);
+  for (const w of [2, 3, 4]) s.home[w] = '2027-01-02'; assert.equal(R.homeNext(s), null); assert.equal(R.homeCount(s), 4);
+});
 test('사흘 넘게 쉰 과목의 도깨비가 부른다', () => {
   const s = R.newState(); assert.equal(R.lonely(s, '2027-01-01'), null);
   for (const d of ['01', '02', '03', '04']) for (const k of ['han', 'num']) R.finishSession(s, k, '2027-01-' + d);

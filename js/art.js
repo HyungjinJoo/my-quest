@@ -132,6 +132,9 @@ export const shape = ({s, c}) => `<svg class="shape" viewBox="0 0 100 100" aria-
 const grad = (id, [a, b]) => `<linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
 const cloud = (x, y, z, o = .95) => `<g transform="translate(${x} ${y}) scale(${z})" fill="#fff" opacity="${o}"><circle r="42"/><circle cx="50" cy="-22" r="54"/><circle cx="108" r="42"/><rect x="0" width="108" height="42"/></g>`;
 const house = (x, y, z, c) => `<g transform="translate(${x} ${y}) scale(${z})">${pa('M-42 0Q-50-70-34-96H34Q50-70 42 0Z','#fff4e2')}${pa('M-15 0V-32a15 15 0 0 1 30 0V0Z','#a56a4a')}${pa('M-98-82C-92-160-46-190 0-190S92-160 98-82Q0-58-98-82Z',c)}${el(-42,-122,15,12,'#fff')}${el(22,-150,17,13,'#fff')}${el(56,-106,11,9,'#fff')}</g>`;
+// 집 모험을 하나 마칠 때마다 창문이 하나씩 켜진다. lit = 켜진 창문 수
+export const homeHouse = lit => `<svg viewBox="0 0 200 200" aria-hidden="true">${el(100,188,70,9,'#1f5e55','opacity=".28"')}${pa('M44 186Q36 120 46 84H154Q164 120 156 186Z','#fff4e2')}${pa('M8 92C14 28 54 6 100 6S186 28 192 92Q100 112 8 92Z','#ff7043')}${el(62,56,16,12,'#fff')}${el(120,36,17,12,'#fff')}${el(152,70,11,8,'#fff')}
+  ${[[60,112],[110,112],[60,148],[110,148]].map(([x, y], i) => (i < lit ? `<rect x="${x - 5}" y="${y - 5}" width="40" height="38" rx="12" fill="#ffe066" opacity=".45"/>` : '') + `<rect x="${x}" y="${y}" width="30" height="28" rx="8" fill="${i < lit ? '#ffd24a' : '#b9c7e6'}"/>`).join('')}</svg>`;
 const at = (x, y, z, s) => `<g transform="translate(${x} ${y}) scale(${z})">${s}</g>`;
 const shade = el(0,0,40,8,'#1f3a5e','opacity=".18"');
 const tree = c => shade + pa('M-9 0L-7-70H7L9 0Z','#b27a55') + `<circle cy="-104" r="52" fill="${c}"/>` + el(-18,-126,16,9,'#fff','opacity=".5" transform="rotate(-30 -18 -126)"');
