@@ -4,6 +4,8 @@ import {PLACE} from './lesson.js';
 import {clean, erase} from './store.js';
 import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from './family.js';
 import * as voice from './voice.js';
+import {ANIMALS, drawHero, setFace} from './art.js';
+import {START, ZOOM, fit, square, shrink, cut, loadPhoto, savePhoto, removePhoto} from './photo.js';
 
 const label = id => { const k = id.split('/')[1]; return id.startsWith('num/c') ? `${k.slice(1)}개 세기` : id.startsWith('think') ? null : k.replace('-', '−'); };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -77,6 +79,59 @@ function familyCard(card, nameOf) {
   return draw;
 }
 
+/* ---------- 영웅 얼굴 ---------- */
+function photoCard(card, state) {
+  let kept = null, now = null, view = null, turn = 0, sure = false; // kept: 저장한 사진, now 와 view: 맞추고 있는 사진과 자리
+  const $ = s => card.querySelector(s), msg = t => { const m = $('#h-msg'); if (m) m.textContent = t; };
+  const hero = src => `<div class="ph-hero">${drawHero(ANIMALS[state.hero ?? 0], state.wear, src)}</div>`;
+  const picker = (id, text, cls = '') => `<label class="small file ${cls}" for="${id}">${text}<input id="${id}" type="file" accept="image/*"></label>`;
+  function show(note = '') {
+    sure = false;
+    card.innerHTML = `<h2>영웅 얼굴</h2><p>아이 사진을 넣으면 영웅이 아이 얼굴로 바뀌어요. 사진은 이 기기에만 저장돼요.</p>
+    <div class="ph">${now ? `<div class="ph-crop"><img src="${now.src}" alt="고른 사진" draggable="false"><i></i></div><div class="ph-side"><p><b>얼굴을 동그라미에 맞춰 주세요</b></p><p>사진을 손가락으로 끌어 옮기세요.</p><label for="h-size">크기<input id="h-size" type="range" min="1" max="${ZOOM}" step=".01" value="${view.z}"></label><div class="row"><button class="small ph-main" id="h-ok">이 얼굴로 할래요</button><button class="small" id="h-no">취소</button></div></div>${hero(now.src)}`
+      : kept ? `${hero(kept.face)}<div class="ph-side"><p><b>아이 얼굴을 쓰고 있어요</b></p><div class="row">${picker('h-in', '사진 바꾸기')}<button class="small" id="h-move">위치 다시 맞추기</button><button class="small danger" id="h-del">사진 지우기</button></div><p>사진을 지우면 동물 얼굴로 돌아가요.</p></div>`
+      : `${hero('')}<div class="ph-side"><p><b>아직 사진이 없어요</b></p><p>얼굴이 크고 밝게 나온 사진이 좋아요.</p><div class="row">${picker('h-in', '사진 고르기', 'ph-main')}</div></div>`}</div>
+    <p id="h-msg" role="status">${esc(note)}</p><p class="note">기기마다 따로 넣어야 해요. 앱을 지우면 이 사진도 사라지지만, 사진 앱의 원본은 그대로 있어요.</p>`;
+    if (now) return fitting();
+    $('#h-in').onchange = async e => {
+      const file = e.target.files[0], mine = ++turn; e.target.value = ''; if (!file) return;
+      msg('사진을 읽고 있어요…');
+      try { const p = await shrink(file); if (mine === turn) { now = p; view = fit(START, p.w, p.h); show(); } }
+      catch { if (mine === turn) msg('이 사진은 읽을 수 없어요. 다른 사진을 골라 주세요.'); }
+    };
+    if (!kept) return;
+    $('#h-move').onclick = () => { turn++; now = kept; view = kept.view; show(); };
+    $('#h-del').onclick = async e => {
+      if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return; }
+      turn++; try { await removePhoto(); kept = null; setFace(''); show('사진을 지웠어요.'); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); }
+    };
+  }
+  // 끌고 키우는 대로 왼쪽 사진과 오른쪽 영웅을 함께 바꾼다
+  function fitting() {
+    const box = $('.ph-crop'), img = box.querySelector('img'), ring = box.querySelector('i'), small = $('.ph-hero image'), size = $('#h-size'); let from = null;
+    const scale = () => ring.offsetWidth / square(view, now.w, now.h).size;
+    function place() {
+      view = fit(view, now.w, now.h); const s = square(view, now.w, now.h), k = scale(), edge = (box.clientWidth - ring.offsetWidth) / 2, r = 144 / s.size;
+      Object.assign(img.style, {width: `${now.w * k}px`, height: `${now.h * k}px`, left: `${edge - s.x * k}px`, top: `${edge - s.y * k}px`});
+      for (const [n, v] of Object.entries({x: 78 - s.x * r, y: 62 - s.y * r, width: now.w * r, height: now.h * r})) small.setAttribute(n, v);
+      size.style.setProperty('--v', `${(view.z - 1) / (ZOOM - 1) * 100}%`);
+    }
+    size.oninput = () => { view = {...view, z: +size.value}; place(); };
+    box.onpointerdown = e => { if (from) return; from = {id: e.pointerId, x: e.clientX, y: e.clientY, view}; box.setPointerCapture(e.pointerId); };
+    box.onpointermove = e => { if (from?.id !== e.pointerId) return; const k = scale(); view = {...from.view, x: from.view.x - (e.clientX - from.x) / k / now.w, y: from.view.y - (e.clientY - from.y) / k / now.h}; place(); };
+    box.onpointerup = box.onpointercancel = e => { if (from?.id === e.pointerId) from = null; };
+    $('#h-no').onclick = () => { now = null; show(); };
+    $('#h-ok').onclick = async e => {
+      e.target.disabled = true; const next = {src: now.src, w: now.w, h: now.h, view};
+      try { next.face = await cut(next, view); await savePhoto(next); } catch { e.target.disabled = false; return msg('사진을 저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.'); }
+      kept = next; now = null; setFace(next.face); show('저장했어요. 이제 영웅이 아이 얼굴이에요!');
+    };
+    place();
+  }
+  show(); const mine = turn;
+  loadPhoto().then(p => { if (p && mine === turn && !now) { kept = p; setFace(p.face); show(); } }).catch(() => msg('이 기기에서는 사진을 저장할 수 없어요.'));
+}
+
 export function parentView(root, state, data, {change, close, hello, check}) {
   const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
   const homeWeek = homeNext(state) ?? homeOpen(state), home = homeWeek ? data.weeks[homeWeek - 1].home : null; // 지금 할 집 모험. 다 했으면 마지막에 한 것
@@ -95,10 +150,12 @@ export function parentView(root, state, data, {change, close, hello, check}) {
   <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 진도를 바꾸면 다음 퀘스트부터 적용돼요.</p>
   <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form></section>
   <section class="card"><h2>소리 확인</h2><p>누르면 “딩동” 소리와 아이 이름이 차례로 들려야 해요.</p><button class="small" id="p-sound">소리 들어 보기</button><p id="p-heard" role="status"></p></section>
+  <section class="card" id="p-photo"></section>
   <section class="card" id="p-family"></section>
   <section class="card"><h2>기록 보관</h2><p>기록은 이 기기에만 있어요. 앱을 지우기 전에 내보내 두세요.</p><div class="row"><button class="small" id="p-out">내보내기</button><label class="small file" for="p-in">가져오기<input id="p-in" type="file" accept="application/json,.json"></label><button class="small danger" id="p-del">모두 지우기</button></div><p id="p-msg" role="status"></p></section>`;
   const $ = id => root.querySelector('#' + id), msg = t => { $('p-msg').textContent = t; };
   mic?.stop(); mic = null; const redrawFamily = familyCard($('p-family'), () => state.name);
+  photoCard($('p-photo'), state);
   $('p-close').onclick = () => { mic?.stop(); close(); };
   root.querySelectorAll('select').forEach(s => { s.onchange = () => { state.weeks[s.dataset.a] = +s.value; change(state); }; });
   $('p-info').onsubmit = e => { e.preventDefault(); const name = $('p-name').value.trim(); if (!name) return; state.name = name; state.birth = $('p-birth').value; change(state); root.querySelector('h1').textContent = `${owner(name)} 학습`; redrawFamily(); hello(name); };
@@ -117,5 +174,5 @@ export function parentView(root, state, data, {change, close, hello, check}) {
     change(next); parentView(root, next, data, {change, close, hello, check}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
   };
   let sure = false;
-  $('p-del').onclick = e => { if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('이름과 학습 기록이 모두 사라지고 되돌릴 수 없어요. 가족 목소리는 위에서 따로 지울 수 있어요.'); } erase(); location.reload(); };
+  $('p-del').onclick = e => { if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('이름과 학습 기록이 모두 사라지고 되돌릴 수 없어요. 영웅 얼굴 사진과 가족 목소리는 위에서 따로 지울 수 있어요.'); } erase(); location.reload(); };
 }

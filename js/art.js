@@ -97,8 +97,18 @@ export const gear = id => GEAR.find(g => g.id === id);
 // 장비 목록에 보여줄 작은 그림
 export const gearIcon = g => `<svg viewBox="${{hat:'40 -72 220 170', cape:'30 196 240 136', badge:'118 198 64 64', hand:'160 100 120 210'}[g.slot]}" aria-hidden="true">${g.art}</svg>`;
 
+// 아이 얼굴 사진. 동물 모자를 쓴 것처럼 귀와 털은 남기고 머리 가운데에 동그랗게 넣는다
+let photo = '';
+export const setFace = src => { photo = src || ''; };
+function faceIn(a, src) {
+  const id = 'p' + uid++, [rim, def] = soft(['#ffffff','#fff6e6','#f0cfa8']);
+  return `<defs>${def}<clipPath id="${id}"><circle cx="150" cy="134" r="72"/></clipPath></defs>${el(150,138,85,85,INK,'opacity=".16"')}${el(150,134,83,83,rim)}<image href="${src}" x="78" y="62" width="144" height="144" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/><circle cx="150" cy="134" r="72" fill="none" stroke="${a.c}" stroke-width="5"/>`;
+}
+// 아이가 고른 영웅. 사진이 있으면 아이 얼굴로 그린다
+export const drawHero = (a, wear, src = photo) => draw(a, wear, src);
+
 // 몸은 모두 같아서 장비를 어느 동물에게나 입힐 수 있다. wear = {hat, cape, hand, badge}
-export function draw(a, wear = {}) {
+export function draw(a, wear = {}, src = '') {
   const [f, def] = soft(a.k), [w, wdef] = a.wool ? soft(['#fff','#fffaf6','#ecd9d2']) : [f, ''];
   const put = slot => wear[slot] ? gear(wear[slot])?.art ?? '' : '';
   return `<svg viewBox="-10 -72 320 406" aria-hidden="true"><defs>${def}${wdef}</defs>${el(150,321,86,12,'#1f5e55','opacity=".28"')}
@@ -107,7 +117,7 @@ export function draw(a, wear = {}) {
   ${both(pa('M150 204C116 204 96 212 98 224S120 244 150 244Z','#4fa8ff'))}${pa('M168 234q30 10 24 44q-14 7-26 0q4-22-14-38Z','#358be6')}${put('badge') || el(150,227,11,11,'#ffd24a')}
   ${put('hand')}${both(el(92,254,17,27,f,'transform="rotate(30 92 254)"'))}
   ${pa('M150 40C214 40 258 80 260 136C262 192 212 216 150 216S38 192 40 136C42 80 86 40 150 40Z',f)}${el(104,76,36,14,'#fff','opacity=".55" transform="rotate(-26 104 76)"')}
-  ${a.face}${both(el(66,178,19,12,'#ff86a8','opacity=".6"'))}${eyes(a.iris)}${a.top || ''}${put('hat')}</svg>`;
+  ${src ? faceIn(a, src) : a.face + both(el(66,178,19,12,'#ff86a8','opacity=".6"')) + eyes(a.iris)}${a.top || ''}${put('hat')}</svg>`;
 }
 
 /* ---------- 도깨비: 맞힐 때마다 mood 가 0 → 1 로 풀리고, 1 이면 친구 ---------- */
