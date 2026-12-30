@@ -4,17 +4,20 @@ export const AREAS = {han: '한글', num: '수', think: '생각', eng: '영어'}
 export const SUBJECTS = {han: ['han'], num: ['num', 'think'], eng: ['eng']};
 export const INTERVALS = [1, 3, 7, 14]; // 몇 회차 뒤에 다시 낼지
 export const MONTH = 20;                // 한 달 회차 수 (과목마다)
-export const TOTAL = MONTH * 2;         // 지금 준비된 회차 수. 2개월 차까지 있다
+export const PACKS = 13;                // 묶음 수. 묶음 하나가 과목마다 한 달 치(20회차)다. 1, 2는 1·2개월 차
+export const TOTAL = MONTH * PACKS;     // 준비된 회차 수. 입학 전까지 있다
 export const LAST_WEEK = TOTAL / 5;
 
 /* done, lastDay: 모험한 날 수와 마지막 날. 그날 첫 퀘스트를 마치면 하나 오르고 장비를 받는다
    home: 집에서 하는 모험을 마친 날. {주차: 날짜}
-   quests: 과목마다 마친 회차(done), 마지막으로 마친 날(last), 지금 회차에서 끝낸 방(did) */
+   quests: 과목마다 마친 회차(done), 마지막으로 마친 날(last), 지금 회차에서 끝낸 방(did)
+   feasts: 과목마다 done 가운데 잔치(복습만 하는 회차) 수. 새로 배운 회차는 done 에서 이것을 뺀 만큼이다
+   party: 과목마다 지금 did 가 잔치의 방인지. shift: 부모가 다음 묶음을 앞당기거나 미룬 달 수 */
 export const newState = () => ({
   v: 1, name: '', birth: '', hero: null, done: 0, lastDay: '',
   quests: Object.fromEntries(Object.keys(SUBJECTS).map(s => [s, {done: 0, last: '', did: []}])),
   weeks: {han: 1, num: 1, think: 1, eng: 1}, choices: {han: 3, num: 3, think: 3, eng: 3},
-  items: {}, stats: {}, wear: {}, home: {}
+  items: {}, stats: {}, wear: {}, home: {}, feasts: {}, party: {}, shift: 0
 });
 
 export function hasBatchim(word) {
@@ -41,18 +44,46 @@ export function lonely(state, today) {
 export const slotOf = n => (n - 1) % 5 + 1;
 export const weekOf = n => Math.min(LAST_WEEK, Math.ceil(n / 5));
 
-// 집에서 하는 모험: 숫자 동굴에서 한 주(5회차)를 마칠 때마다 하나씩 열린다. 지금은 1개월 차의 4주만 있다
-export const HOME_WEEKS = 4;
-export const homeOpen = state => Math.min(HOME_WEEKS, Math.floor(state.quests.num.done / 5));
+// 새로 배운 회차 수. 복습 간격은 done 으로 세고, 무엇을 배울 차례인지는 이것으로 정한다
+export const learned = (state, subject) => state.quests[subject].done - (state.feasts[subject] ?? 0);
+
+/* 묶음은 석 달에 하나씩 열린다. 묶음 3이 2027년 4월 1일, 마지막 묶음 13이 2029년 10월 1일이다.
+   열린 묶음을 다 배우면 다음 묶음이 열릴 때까지 잔치에서 복습한다 */
+export const FIRST = {pack: 3, year: 2027, month: 4}, SHIFT = 36;
+export function openDay(pack, shift = 0) {
+  const m = FIRST.month - 1 + (pack - FIRST.pack) * 3 + shift;
+  return pack < FIRST.pack ? '' : `${FIRST.year + Math.floor(m / 12)}-${String((m % 12 + 12) % 12 + 1).padStart(2, '0')}-01`;
+}
+export const openPacks = (state, today) => { let p = FIRST.pack - 1; while (p < PACKS && openDay(p + 1, state.shift) <= today) p++; return p; };
+export const isFeast = (state, subject, today) => learned(state, subject) >= openPacks(state, today) * MONTH;
+// 하다 만 방은 배우는 회차와 잔치가 서로 다르다. 그 사이에 종류가 바뀌었으면 처음부터 한다
+export function matchRooms(state, subject, feast) {
+  if (!!state.party[subject] !== feast) { state.party[subject] = feast; state.quests[subject].did = []; }
+}
+
+// 집에서 하는 모험: 처음 넷은 숫자 동굴에서 한 주(5회차)를 마칠 때마다, 다음부터는 묶음마다 첫 주를 마치면 하나씩, 마지막은 모두 마치면 열린다
+export const HOMES = 16;
+const homeNeed = i => i <= 4 ? i * 5 : i === HOMES ? TOTAL : (i - 3) * MONTH + 5;
+export const homeOpen = state => { const n = learned(state, 'num'); let i = 0; while (i < HOMES && homeNeed(i + 1) <= n) i++; return i; };
 // 열린 것 가운데 아직 안 한 가장 앞 주차. 없으면 null
 export const homeNext = state => Array.from({length: homeOpen(state)}, (_, i) => i + 1).find(w => !state.home[w]) ?? null;
 export const homeCount = state => Object.keys(state.home).length;
 
-// 같은 것을 배우는 문제 묶음. 셈은 세기, 5까지와 10까지의 더하기·빼기, 생각은 주차별 놀이. 글자와 낱말은 하나하나가 따로다
+// 장비: 처음 20개는 모험한 날마다, 그 뒤로는 다섯 번 모험할 때마다 하나씩 받는다
+export const DAILY = 20, EVERY = 5;
+export const gearCount = (done, all) => Math.min(all, done <= DAILY ? done : DAILY + Math.floor((done - DAILY) / EVERY));
+// 다음 장비까지 남은 모험 수. 더 받을 것이 없으면 0
+export const gearLeft = (done, all) => gearCount(done, all) >= all ? 0 : done < DAILY ? 1 : EVERY - (done - DAILY) % EVERY;
+
+// 같은 것을 배우는 문제 묶음. 셈은 세기, 5까지와 10까지의 더하기·빼기와 놀이 종류, 생각은 주차별 놀이. 글자와 낱말은 하나하나가 따로다
+export const NUM_KIND = {t: '묶어 세기', u: '하나 더', d: '하나 덜', s: '가르기', v: '크기 비교', q: '순서', h: '시계', w: '이야기 셈', r: '셈의 짝'};
+const tens = n => n <= 20 ? 20 : n <= 50 ? 50 : 100;
 export function skillOf(id) {
   const [, count, a, op, b] = id.match(/^num\/(?:(c)\d+|(\d+)([+-])(\d+))$/) ?? [];
   if (count) return 'num/세기';
   if (op) return `num/${op}${(op === '+' ? +a + +b : +a) <= 5 ? 5 : 10}`;
+  const kind = NUM_KIND[id.match(/^num\/([a-z])/)?.[1]];
+  if (kind) return `num/${kind}${/^num\/[tudvq]/.test(id) ? tens(Math.max(...id.match(/\d+/g).map(Number))) : id.endsWith('h') ? ' 반' : ''}`;
   return id.match(/^think\/\d+(?=-)/)?.[0] ?? id;
 }
 // 틀린 뒤 아직 다시 맞히지 못한 문제. 묶음에 기대지 않고 직접 다시 풀어야 한다
@@ -100,10 +131,11 @@ export const status = it => it.mastered ? '익힘' : it.step >= 2 ? '익숙해�
 export const adjustChoices = (now, rate) => rate >= .8 ? Math.min(4, now + 1) : rate < .5 ? Math.max(2, now - 1) : now;
 
 // 과목 하나의 회차를 마친다. 그날 첫 퀘스트였으면 true (장비를 받는다)
-export function finishSession(state, subject, today) {
+export function finishSession(state, subject, today, feast = learned(state, subject) >= TOTAL) {
   const q = state.quests[subject];
+  if (feast) state.feasts[subject] = (state.feasts[subject] ?? 0) + 1;
   Object.assign(q, {done: q.done + 1, last: today, did: []});
-  if (slotOf(q.done) === 5) for (const a of SUBJECTS[subject]) state.weeks[a] = Math.min(LAST_WEEK, state.weeks[a] + 1);
+  if (!feast && slotOf(learned(state, subject)) === 5) for (const a of SUBJECTS[subject]) state.weeks[a] = Math.min(LAST_WEEK, state.weeks[a] + 1);
   if (state.lastDay === today) return false;
   state.done++; state.lastDay = today;
   return true;

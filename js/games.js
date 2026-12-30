@@ -1,9 +1,12 @@
 // 놀이 화면. play(q) 는 문제를 다 풀면 첫 시도에 맞혔는지(true/false)를, 점수가 없는 놀이면 null 을 돌려준다.
-import {shape} from './art.js';
+import {look} from './art.js';
 import {strokePaths, strokeStarts, tracedEnough} from './strokes.js';
 import * as voice from './voice.js';
 
-const face = v => typeof v === 'object' ? shape(v) : `<span class="${!/[A-Za-zㄱ-힣0-9]/.test(v) ? 'emo' : v.length > 1 ? 'word long' : 'word'}">${v}</span>`;
+const LETTER = /[A-Za-zㄱ-힣]|\d(?!\uFE0F?\u20E3)/, pics = v => v.match(/\p{Extended_Pictographic}\uFE0F?(\u200D\p{Extended_Pictographic}\uFE0F?)*/gu)?.length ?? 1;
+// 네 글자가 넘으면 글로 보고 작게 쓴다. 그림이 둘 이상이면 나란히 들어가게 줄인다
+const texty = v => typeof v === 'string' && LETTER.test(v) && v.length > 3;
+const face = v => typeof v === 'object' ? look(v) : `<span class="${!LETTER.test(v) ? pics(v) > 1 ? 'emo pair' : 'emo' : texty(v) ? 'word text' : v.length > 1 ? `word long${/^\d+$/.test(v) ? ' num' : v.length > 2 ? ' three' : ''}` : 'word'}">${v}</span>`;
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const nudge = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
 
@@ -40,7 +43,7 @@ export function makeGames(board, {say, cheer}) {
 
   // 보기 중 하나를 고르게 하고, 맞힐 때까지 기다린다
   const choose = (box, options, answer, again) => new Promise(done => {
-    box.innerHTML = options.map((o, i) => `<button class="opt" data-i="${i}">${face(o)}</button>`).join('');
+    box.innerHTML = options.map((o, i) => `<button class="opt ${texty(o) ? 'text' : ''}" data-i="${i}">${face(o)}</button>`).join('');
     box.onclick = e => {
       const b = e.target.closest('.opt'); if (!b || b.disabled) return;
       if (options[b.dataset.i] === answer) { box.onclick = null; b.classList.remove('hint'); b.classList.add('right'); return done(misses === 0); }
@@ -50,15 +53,27 @@ export function makeGames(board, {say, cheer}) {
 
   const G = {
     async pick(q) {
-      board.innerHTML = `${q.seq ? `<div class="seq">${q.seq.map(face).join('')}<span class="blank">?</span></div>` : q.show ? `<div class="show">${face(q.show)}</div>` : ''}<div class="opts ${q.seq || q.show ? '' : q.options.length === 4 ? 'four' : 'wide'}"></div>`;
+      board.innerHTML = `${q.seq ? `<div class="seq">${q.seq.map(face).join('')}<span class="blank">?</span></div>` : q.show ? `<div class="show ${q.show.read ? 'reading' : ''}">${face(q.show)}</div>` : ''}<div class="opts ${q.seq || q.show ? '' : q.options.some(texty) ? '' : q.options.length === 4 ? 'four' : 'wide'}"></div>`;
       start(q);
       const ok = await choose(board.querySelector('.opts'), q.options, q.answer, q);
       if (q.seq) board.querySelector('.blank').outerHTML = `<span class="filled">${face(q.answer)}</span>`;
       return ok;
     },
 
+    // 낱말을 한 글자씩 이어서 쓴다. 점수는 없다
+    async write(q) {
+      const all = [...q.text];
+      for (const [i, glyph] of all.entries()) {
+        if (glyph === ' ') continue;
+        await G.trace({glyph, say: i ? [{t: `${glyph}.`, slow: true}] : q.say, strip: all.map((c, k) => c === ' ' ? ' ' : `<i class="${k < i ? 'done' : k === i ? 'now' : ''}">${c}</i>`).join('')});
+        if (i < all.length - 1) { voice.chime([520]); await pause(450); }
+        if (!board.isConnected || board.closest('[hidden]')) return null; // 쓰는 사이에 방을 나갔다
+      }
+      return null;
+    },
+
     trace: q => new Promise(done => {
-      board.innerHTML = `<div class="trace"><svg viewBox="0 0 100 100"><g class="guide">${strokePaths(q.glyph).map(d => `<path d="${d}"/>`).join('')}</g><g class="ink"></g>${strokeStarts(q.glyph).slice(0, 1).map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="5"/>`).join('')}</svg>${q.pic ? `<span class="emo side">${q.pic}</span>` : ''}</div>`;
+      board.innerHTML = `${q.strip ? `<div class="strip word">${q.strip}</div>` : ''}<div class="trace"><svg viewBox="0 0 100 100"><g class="guide">${strokePaths(q.glyph).map(d => `<path d="${d}"/>`).join('')}</g><g class="ink"></g>${strokeStarts(q.glyph).slice(0, 1).map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="5"/>`).join('')}</svg>${q.pic ? `<span class="emo side">${q.pic}</span>` : ''}</div>`;
       start(q);
       const svg = board.querySelector('svg'), ink = svg.querySelector('.ink'), lines = []; let line = null, tries = 0;
       const point = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.x) / r.width * 100, (e.clientY - r.y) / r.height * 100]; };
@@ -74,7 +89,7 @@ export function makeGames(board, {say, cheer}) {
 
     // 글자 조각을 순서대로 빈칸에 넣는다
     merge: q => new Promise(done => {
-      board.innerHTML = `<div class="merge ${q.stack ? 'stack' : ''}">${q.parts.map((_, i) => `<div class="slot" data-i="${i}"></div>`).join('')}${q.pic ? `<span class="emo side">${q.pic}</span>` : ''}</div><div class="opts">${q.cards.map((c, i) => `<button class="opt" data-i="${i}">${face(c.face)}</button>`).join('')}</div>`;
+      board.innerHTML = `<div class="merge ${q.stack ? 'stack' : ''} ${q.parts.length > 3 || q.parts.some(p => p.length > 3) ? 'tight' : ''}">${q.parts.map((_, i) => `<div class="slot" data-i="${i}"></div>`).join('')}${q.pic ? `<span class="emo side ${pics(q.pic) > 1 ? 'pair' : ''}">${q.pic}</span>` : ''}</div><div class="opts">${q.cards.map((c, i) => `<button class="opt ${texty(c.face) ? 'text' : ''}" data-i="${i}">${face(c.face)}</button>`).join('')}</div>`;
       start(q);
       const slots = [...board.querySelectorAll('.slot')], cards = [...board.querySelectorAll('.opt')]; let left = q.parts.length;
       const put = async (el, zone) => {
@@ -93,9 +108,9 @@ export function makeGames(board, {say, cheer}) {
 
     // 물건을 개수만큼 바구니에 담고 다 됐다고 누른다. 바구니를 누르면 하나를 뺀다
     count: q => new Promise(done => {
-      board.innerHTML = `<div class="pile">${`<button class="thing">${face(q.thing)}</button>`.repeat(Math.min(10, q.n + 3))}</div><div class="basket" aria-label="바구니"></div><button class="ok" aria-label="다 담았어요">✓</button>`;
+      board.innerHTML = `<div class="pile ${q.n > 7 ? 'many' : ''}">${`<button class="thing">${face(q.thing)}</button>`.repeat(q.n > 10 ? q.n + 2 : Math.min(10, q.n + 3))}</div><div class="basket" aria-label="바구니"></div><button class="ok" aria-label="다 담았어요">✓</button>`;
       start(q);
-      const pile = board.querySelector('.pile'), basket = board.querySelector('.basket'), move = el => { (el.parentElement === pile ? basket : pile).append(el); voice.chime([420 + basket.children.length * 45]); };
+      const pile = board.querySelector('.pile'), basket = board.querySelector('.basket'), move = el => { (el.parentElement === pile ? basket : pile).append(el); voice.chime([420 + basket.children.length % 12 * 45]); };
       pile.querySelectorAll('.thing').forEach(el => draggable(el, () => [basket, pile], (t, zone) => { if (t.parentElement !== zone) move(t); }, move));
       board.querySelector('.ok').onclick = e => { if (basket.children.length === q.n) { e.target.disabled = true; done(misses === 0); } else { nudge(basket, 'no'); miss(q, () => []); } };
     }),

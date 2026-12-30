@@ -1,13 +1,13 @@
 // 부모 화면
-import {AREAS, owner, status, TOTAL, dayKey, homeOpen, homeNext, homeCount, HOME_WEEKS} from './rules.js';
-import {PLACE} from './lesson.js';
+import {AREAS, owner, status, dayKey, homeOpen, homeNext, homeCount, HOMES, MONTH, PACKS, SHIFT, learned, openPacks, openDay} from './rules.js';
+import {PLACE, labelOf} from './lesson.js';
 import {clean, erase} from './store.js';
 import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from './family.js';
 import * as voice from './voice.js';
 import {ANIMALS, drawHero, setFace} from './art.js';
 import {START, ZOOM, fit, square, shrink, cut, loadPhoto, savePhoto, removePhoto} from './photo.js';
 
-const label = id => { const k = id.split('/')[1]; return id.startsWith('num/c') ? `${k.slice(1)}개 세기` : id.startsWith('think') ? null : k.replace('-', '−'); };
+const koDay = d => { const [y, m, n] = d.split('-').map(Number); return `${y}년 ${m}월 ${n}일`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // 파일로 내보낸다. 공유 창을 쓸 수 있으면 공유 창으로. 보여 줄 말을 돌려준다
@@ -134,19 +134,24 @@ function photoCard(card, state) {
 
 export function parentView(root, state, data, {change, close, hello, check}) {
   const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
-  const homeWeek = homeNext(state) ?? homeOpen(state), home = homeWeek ? data.weeks[homeWeek - 1].home : null; // 지금 할 집 모험. 다 했으면 마지막에 한 것
-  const weeksDone = Math.min(data.weeks.length, Math.floor(Math.max(...quests.map(([, q]) => q.done)) / 5)), play = weeksDone > HOME_WEEKS ? data.weeks[weeksDone - 1].home : null; // 집 모험이 없는 5주차부터는 가장 앞선 과목이 마친 주의 놀이 글을 보여 준다
+  const homeWeek = homeNext(state) ?? homeOpen(state), home = homeWeek ? data.homes[homeWeek - 1] : null; // 지금 할 집 모험. 다 했으면 마지막에 한 것
+  const weeksDone = Math.min(data.weeks.length, Math.floor(Math.max(...quests.map(([k]) => learned(state, k))) / 5)), text = data.weeks[weeksDone - 1]?.home, play = typeof text === 'string' ? text : null; // 집 모험이 없는 5~8주차에는 가장 앞선 과목이 마친 주의 놀이 글을 보여 준다
   const rate = a => { const s = state.stats[a]; return s?.all ? Math.round(s.ok / s.all * 100) : null; };
   const chips = a => {
     const all = Object.entries(state.items).filter(([, it]) => it.area === a), by = {'배우는 중': [], '익숙해짐': [], '익힘': []};
-    all.sort((x, y) => y[1].wrong - x[1].wrong).forEach(([id, it]) => by[status(it)].push([label(id) ?? data.weeks[id.split('/')[1][0] - 1].theme + ' 놀이', it.wrong]));
+    all.sort((x, y) => y[1].wrong - x[1].wrong).forEach(([id, it]) => by[status(it)].push([labelOf(id) ?? `${themes[parseInt(id.split('/')[1]) - 1]} 놀이`, it.wrong]));
     return Object.entries(by).filter(([, v]) => v.length).map(([k, v]) => `<p><b>${k}</b> ${[...new Map(v)].map(([t, w]) => `<span class="chip ${w > 1 ? 'hard' : ''}">${esc(t)}</span>`).join('')}</p>`).join('') || '<p>아직 시작하지 않았어요.</p>';
   };
+  const packs = openPacks(state, dayKey()), ready = packs * MONTH, next = packs < PACKS ? packs + 1 : 0, coming = next ? data.weeks.slice((next - 1) * 4, next * 4) : [];
+  const shown = Math.min(themes.length, Math.max(packs * 4, ...Object.values(state.weeks))); // 진도는 열린 묶음까지만 고른다
   root.innerHTML = `<header><h1>${esc(owner(state.name))} 학습</h1><button class="small" id="p-close">마을로 돌아가기</button></header>
-  <section class="card"><h2>${state.done}일 모험했어요</h2>${quests.map(([s, q]) => `<p class="goal"><b>${PLACE[s].name}</b> ${q.done >= TOTAL ? '2개월 차까지 마쳐 복습하고 있어요' : `${TOTAL}번 중 ${q.done}번`}<span>${q.last ? `마지막으로 한 날 ${q.last.replaceAll('-', '. ')}.` : '아직 안 했어요'}</span></p><div class="bar"><i style="width:${Math.min(100, q.done / TOTAL * 100)}%"></i></div>`).join('')}<p class="note">과목마다 하루에 한 번씩 할 수 있어요. 생각 놀이는 숫자 동굴에, 이야기와 말하기는 한글 숲의 다섯 번째 모험마다 나와요.</p></section>
-  ${home ? `<section class="card home"><h2>집 모험: ${home.title}</h2><p><b>준비물</b> ${home.need}</p><ol>${home.steps.map(t => `<li>${t.say}</li>`).join('')}</ol><p><b>안전하게</b> ${home.tip} 동전, 구슬, 자석처럼 작은 물건은 쓰지 마세요.</p><p><b>더 하고 싶으면</b> ${home.more}</p><p class="note">${state.home[homeWeek] ? `${state.home[homeWeek].replaceAll('-', '. ')}.에 마쳤어요.` : '마을의 ‘집’을 누르면 아이와 함께 할 수 있어요. 마치면 ‘다 했어요!’를 3초 눌러 주세요.'} 지금까지 4개 중 ${homeCount(state)}개를 했어요. 숫자 동굴에서 모험을 다섯 번 할 때마다 하나씩, 스무 번째까지 열려요.</p></section>` : ''}
+  <section class="card"><h2>${state.done}일 모험했어요</h2>${quests.map(([s, q]) => `<p class="goal"><b>${PLACE[s].name}</b> ${learned(state, s) >= ready ? `묶음 ${packs}까지 마쳐 복습하고 있어요` : `${ready}번 중 ${learned(state, s)}번`}<span>${q.last ? `마지막으로 한 날 ${q.last.replaceAll('-', '. ')}.` : '아직 안 했어요'}</span></p><div class="bar"><i style="width:${Math.min(100, learned(state, s) / ready * 100)}%"></i></div>`).join('')}<p class="note">과목마다 하루에 한 번씩 할 수 있어요. 생각 놀이는 숫자 동굴에, 이야기와 말하기는 한글 숲의 다섯 번째 모험마다 나와요.</p></section>
+  <section class="card"><h2>${next ? `다음은 묶음 ${next}` : '묶음이 모두 열렸어요'}</h2>${next ? `<p><b>${koDay(openDay(next, state.shift))}</b>에 열려요. 그때까지 배운 것을 잔치에서 복습해요.</p><p>${coming.map(w => esc(w.theme)).join(', ')}</p>` : '<p>입학 전까지 배운 것을 잔치에서 복습해요.</p>'}
+  <p class="note">새 묶음은 석 달에 하나씩 열려요. 아래에서 처음에 맞힌 비율이 80%보다 낮으면 한 달 미루고 더 다져 주세요. 바꾸면 뒤의 묶음도 함께 움직여요.</p>
+  <div class="row"><button class="small" data-shift="-1" ${!next || state.shift <= -SHIFT ? 'disabled' : ''}>한 달 당기기</button><button class="small" data-shift="1" ${state.shift >= SHIFT ? 'disabled' : ''}>한 달 미루기</button>${state.shift ? `<button class="small" data-shift="0">처음 날짜로</button>` : ''}</div><p id="p-shift" role="status"></p></section>
+  ${home ? `<section class="card home"><h2>집 모험: ${home.title}</h2><p><b>준비물</b> ${home.need}</p><ol>${home.steps.map(t => `<li>${t.say}</li>`).join('')}</ol><p><b>안전하게</b> ${home.tip} 동전, 구슬, 자석처럼 작은 물건은 쓰지 마세요.</p><p><b>더 하고 싶으면</b> ${home.more}</p><p class="note">${state.home[homeWeek] ? `${state.home[homeWeek].replaceAll('-', '. ')}.에 마쳤어요.` : '마을의 ‘집’을 누르면 아이와 함께 할 수 있어요. 마치면 ‘다 했어요!’를 3초 눌러 주세요.'} 지금까지 ${HOMES}개 중 ${homeCount(state)}개를 했어요. 숫자 동굴에서 놀면 하나씩 열려요.</p></section>` : ''}
   ${play ? `<section class="card home"><h2>함께 할 놀이</h2><p>${play}</p></section>` : ''}
-  <div class="cards">${Object.entries(AREAS).map(([a, name]) => `<section class="card"><h2>${name}</h2><p class="rate">${rate(a) === null ? '기록 없음' : `처음에 맞힌 비율 <b>${rate(a)}%</b>`}</p>${chips(a)}<label for="wk-${a}">진도 <select id="wk-${a}" data-a="${a}">${themes.map((t, i) => `<option value="${i + 1}" ${state.weeks[a] === i + 1 ? 'selected' : ''}>${i + 1}주차</option>`).join('')}</select></label></section>`).join('')}</div>
+  <div class="cards">${Object.entries(AREAS).map(([a, name]) => `<section class="card"><h2>${name}</h2><p class="rate">${rate(a) === null ? '기록 없음' : `처음에 맞힌 비율 <b>${rate(a)}%</b>`}</p>${chips(a)}<label for="wk-${a}">진도 <select id="wk-${a}" data-a="${a}">${themes.slice(0, shown).map((t, i) => `<option value="${i + 1}" ${state.weeks[a] === i + 1 ? 'selected' : ''}>${i + 1}주차</option>`).join('')}</select></label></section>`).join('')}</div>
   <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 진도를 바꾸면 다음 퀘스트부터 적용돼요.</p>
   <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form></section>
   <section class="card"><h2>소리 확인</h2><p>누르면 “딩동” 소리와 아이 이름이 차례로 들려야 해요.</p><button class="small" id="p-sound">소리 들어 보기</button><p id="p-heard" role="status"></p></section>
@@ -158,6 +163,10 @@ export function parentView(root, state, data, {change, close, hello, check}) {
   photoCard($('p-photo'), state);
   $('p-close').onclick = () => { mic?.stop(); close(); };
   root.querySelectorAll('select').forEach(s => { s.onchange = () => { state.weeks[s.dataset.a] = +s.value; change(state); }; });
+  root.querySelectorAll('[data-shift]').forEach(b => { b.onclick = () => {
+    const by = +b.dataset.shift; state.shift = by ? state.shift + by : 0; change(state); parentView(root, state, data, {change, close, hello, check});
+    const now = openPacks(state, dayKey()); root.querySelector('#p-shift').textContent = now !== packs ? now > packs ? `묶음 ${now}이 열렸어요.`.replace(/([2459])이/, '$1가') : '열렸던 묶음을 닫고 더 다져요. 기록은 그대로예요.' : '날짜를 바꿨어요.'; root.querySelector('[data-shift]').closest('.card').scrollIntoView({block: 'center'});
+  }; });
   $('p-info').onsubmit = e => { e.preventDefault(); const name = $('p-name').value.trim(); if (!name) return; state.name = name; state.birth = $('p-birth').value; change(state); root.querySelector('h1').textContent = `${owner(name)} 학습`; redrawFamily(); hello(name); };
   const HEARD = {
     ok: '기기가 소리를 냈어요. 안 들렸다면 음량을 올리고, 무음 모드와 블루투스 이어폰 연결을 확인해 주세요.',

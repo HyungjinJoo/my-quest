@@ -93,6 +93,21 @@ export const GEAR = [
   {id:'cape5', slot:'cape', name:'보라 망토', art: cape('#a06bff','#7f49e0')},
   {id:'hat6', slot:'hat', name:'왕관', art: pa('M98 58L90-4L122 22L150-20L178 22L210-4L202 58Q150 42 98 58Z','#ffd24a','stroke="#ffd24a" stroke-width="8" stroke-linejoin="round"') + dots([[150,26],[116,34],[184,34]],8,'#ff5f7e')}
 ];
+/* 21번째부터는 모양과 색을 짝지어 만든다. 망토, 모자, 손에 드는 것, 배지가 번갈아 나온다. 차례를 바꾸면 받아 둔 장비가 달라지므로 뒤에만 더한다 */
+const DYE = [['분홍','#ff8fb4','#e0628f'],['하늘','#6cc8ff','#3a9fe0'],['주황','#ff9d4a','#e07a22'],['연두','#a9dc4b','#7fb52a'],['남색','#4b5fc4','#33439a']];
+const spread = (x, f) => [[92,262],[124,286],[150,300],[176,286],[208,262],[70,294],[230,294]].map(([a, b]) => f(a, b)).join('') + (x || '');
+const fur = c => pa('M104 214Q150 246 196 214L202 230Q150 262 98 230Z', c);
+const star = (x, y, z, c) => STAR(x, y, z).replaceAll('#ffd24a', c), pin = s => el(150,230,19,19,'#fff') + s;
+const MORE = {
+  cape: [['별무늬 망토', (a, b) => cape(a, b) + spread('', (x, y) => STAR(x, y, .36))], ['물방울 망토', (a, b) => cape(a, b) + spread('', (x, y) => el(x, y, 6, 6, '#fff'))], ['하트 망토', (a, b) => cape(a, b) + spread('', (x, y) => heart(x, y, .42, '#fff'))], ['임금님 망토', (a, b) => cape(a, b) + ln('M44 314Q74 300 98 314Q126 300 150 314Q174 300 202 314Q226 300 256 314', '#fff', 11) + fur('#fff')]],
+  hat: [['털모자', (a, b) => pa('M62 82C62 14 104-10 150-10S238 14 238 82Q150 44 62 82Z', a) + pa('M56 88Q150 44 244 88L242 66Q150 24 58 66Z', b) + el(150,-20,20,20,'#fff')], ['리본', (a, b) => pa('M150 24C120-10 84-6 88 26S122 58 150 34C178 58 208 54 212 26S180-10 150 24Z', a) + el(150,28,13,15,b)], ['꼬마 모자', (a, b) => el(150,46,84,14,b) + pa('M108 44V-18Q150-30 192-18V44Q150 56 108 44Z', a) + pa('M108 28Q150 40 192 28V44Q150 56 108 44Z','#fff')], ['나뭇잎 모자', (a, b) => pa('M150 46C96 40 78 4 92-30C132-26 156-2 150 46Z', a) + pa('M150 46C204 40 222 4 208-30C168-26 144-2 150 46Z', b) + el(150,46,12,10,'#ffd24a')]],
+  hand: [['깃발', (a, b) => held(ln('M0 26V-84','#c98d4e',8) + pa('M4-84Q34-98 64-82V-38Q34-54 4-40Z', a) + star(34,-64,.5,'#fff'))], ['꽃다발', (a, b) => held(ln('M0 24L4-30M0 24L-14-24M0 24L24-24','#58c06a',6) + petals(4,-42,a) + petals(-20,-28,b) + petals(28,-28,'#ffd24a'))], ['바람개비', (a, b) => held(ln('M0 26L10-52','#c98d4e',7) + [0,90,180,270].map(r => pa('M0 0L0-38Q24-32 22-8Z', r % 180 ? a : b, `transform="translate(10 -56) rotate(${r})"`)).join('') + el(10,-56,6,6,'#fff'))], ['보석 지팡이', (a, b) => held(ln('M0 30L12-46','#8b7bff',9) + pa('M14-96L40-70L14-40L-12-70Z', a) + pa('M14-96L24-70L14-40L4-70Z', '#fff', 'opacity=".45"'))]],
+  badge: [['꽃 배지', (a, b) => petals(150,230,a)], ['보석 배지', (a, b) => pin(pa('M150 217L163 229L150 245L137 229Z', a) + pa('M150 217L155 229L150 245L145 229Z','#fff','opacity=".5"'))], ['발자국 배지', (a, b) => pin(el(150,235,8,7,a) + dots([[140,226],[150,221],[160,226]],4,a))], ['메달', (a, b) => pa('M138 206H162L156 226H144Z', a) + el(150,236,14,14,'#ffd24a') + star(150,236,.42,'#fff')]]
+};
+for (let i = 0; i < 20; i++) for (const slot of ['cape', 'hat', 'hand', 'badge']) {
+  const [name, make] = MORE[slot][i % 4], [dye, a, b] = DYE[(i % 4 + Math.floor(i / 4)) % 5];
+  GEAR.push({id: `${slot}-${i + 1}`, slot, name: `${dye}색 ${name}`.replace('남색색', '남색'), art: make(a, b)});
+}
 export const gear = id => GEAR.find(g => g.id === id);
 // 장비 목록에 보여줄 작은 그림
 export const gearIcon = g => `<svg viewBox="${{hat:'40 -72 220 170', cape:'30 196 240 136', badge:'118 198 64 64', hand:'160 100 120 210'}[g.slot]}" aria-hidden="true">${g.art}</svg>`;
@@ -138,13 +153,54 @@ const HUE = {red:'#ff5a5f', blue:'#3f8cff', yellow:'#ffc928', green:'#3cc47c', g
 export const shape = ({s, c}) => `<svg class="shape" viewBox="0 0 100 100" aria-hidden="true">${{circle: el(50,50,42,42,HUE[c]), square: `<rect x="11" y="11" width="78" height="78" rx="14" fill="${HUE[c]}"/>`,
   triangle: pa('M50 16L86 80H14Z',HUE[c],`stroke="${HUE[c]}" stroke-width="14" stroke-linejoin="round"`), star: STAR(50,52,2).replaceAll('#ffd24a',HUE[c])}[s]}</svg>`;
 
+/* ---------- 셈과 생각 놀이의 그림. 문제의 show 나 보기에 들어 있는 것을 그린다 ---------- */
+const svg = (w, h, s, cls = '') => `<svg class="look ${cls}" viewBox="0 0 ${w} ${h}" aria-hidden="true">${s}</svg>`;
+const txt = (x, y, size, t, c = INK) => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="middle" dominant-baseline="central" fill="${c}" font-weight="800" font-family="'Apple SD Gothic Neo','Malgun Gothic',sans-serif">${t}</text>`;
+// 열 개 묶음은 막대로, 낱개는 네모로
+function blocks(n, name) {
+  const t = Math.floor(n / 10), o = n % 10, cell = (x, y, c) => `<rect x="${x + 1}" y="${y + 1}" width="16" height="16" rx="4" fill="${c}"/>`, per = 10;
+  const rows = Math.max(1, Math.ceil(t / per)), left = t ? Math.min(t, per) * 26 : 0, w = Math.max(left + (o ? 46 : 0), 46), h = rows * 188 - 8;
+  let s = ''; for (let i = 0; i < t; i++) for (let k = 0; k < 10; k++) s += cell(i % per * 26, Math.floor(i / per) * 188 + k * 18, i % 2 ? '#3f8cff' : '#5fa8ff');
+  for (let k = 0; k < o; k++) s += cell(left + 6 + (k % 2) * 20, h - 18 - Math.floor(k / 2) * 20, '#ff9d3c');
+  return svg(w, h, s, 'tall') + (name ? `<span class="word">${n}</span>` : '');
+}
+function clock(h, half) {
+  const at = (deg, r) => { const a = (deg - 90) * Math.PI / 180; return [100 + r * Math.cos(a), 100 + r * Math.sin(a)].map(v => v.toFixed(1)); };
+  const hand = (deg, r, c, w) => ln(`M100 100L${at(deg, r).join(' ')}`, c, w);
+  return svg(200, 200, `<circle cx="100" cy="100" r="92" fill="#fff" stroke="#3f6fe8" stroke-width="12"/>${Array.from({length: 12}, (_, i) => { const [x, y] = at((i + 1) * 30, 70); return txt(x, y, 24, i + 1); }).join('')}${hand((h % 12) * 30 + (half ? 15 : 0), 38, '#ff5388', 11)}${hand(half ? 180 : 0, 56, '#3f6fe8', 7)}${el(100,100,8,8,INK)}`, 'square');
+}
+// 전체를 두 쪽으로 가른 그림. 한쪽은 아직 모른다
+function split(n, part) {
+  const dots = (x, y, k, c) => Array.from({length: k}, (_, i) => el(x + (i % 5 - (Math.min(k, 5) - 1) / 2) * 17, y + Math.floor(i / 5) * 17, 7, 7, c)).join('');
+  return svg(300, 210, ln('M150 60L76 140M150 60L224 140', '#a9c5e6', 8) + `<rect x="96" y="2" width="108" height="86" rx="26" fill="#ffe89a"/><rect x="18" y="122" width="108" height="86" rx="26" fill="#d9ecff"/><rect x="174" y="122" width="108" height="86" rx="26" fill="#fff" stroke="#a9c5e6" stroke-width="5" stroke-dasharray="11 9"/>${txt(150, 28, 36, n)}${txt(72, 148, 36, part)}${txt(228, 166, 50, '?', '#7b93bd')}${dots(150, 58, n, '#ff9d3c')}${dots(72, 178, part, '#3f8cff')}`, 'wide');
+}
+const SOLIDS = {
+  box: pa('M100 20L176 58V140L100 180L24 140V58Z','#ffb347') + pa('M100 98L176 58V140L100 180Z','#e88d2a') + pa('M100 20L176 58L100 98L24 58Z','#ffd08a'),
+  ball: el(100,100,80,80,'#3f8cff') + el(74,70,26,18,'#fff','opacity=".55" transform="rotate(-35 74 70)"'),
+  can: pa('M34 48V152A66 24 0 0 0 166 152V48Z','#3cc47c') + el(100,48,66,24,'#9be8bf')
+};
+const emo = v => v[0] === '-' && v.length > 1 ? `<span class="emo off">${v.slice(1)}</span>` : `<span class="emo">${v}</span>`;
+export function look(v) {
+  if (v.s) return shape(v);
+  if (v.blocks !== undefined) return blocks(v.blocks, v.name);
+  if (v.clock) return clock(v.clock, v.half);
+  if (v.whole) return split(v.whole, v.part);
+  if (v.solid) return svg(200, 200, SOLIDS[v.solid], 'square');
+  if (v.bar) return svg(150, 40, `<rect x="4" y="8" width="${v.bar * 23}" height="24" rx="12" fill="${HUE[v.c]}"/>`, 'stick');
+  if (v.hole) return `<span class="seq">${v.hole.map(x => x === '?' ? '<span class="blank">?</span>' : /\d/.test(x) ? `<span class="word">${x}</span>` : emo(x)).join('')}</span>`;
+  if (v.mixes) return `${v.target ? `<span class="target">${emo(v.target)}</span>` : ''}<span class="mixes">${v.mixes.map(m => `<span class="mix">${m.map(emo).join('')}</span>`).join('')}</span>`;
+  return `<span class="read">${v.read.replaceAll('\n', '<br>')}</span>`;
+}
+
 /* ---------- 배경 ---------- */
 const grad = (id, [a, b]) => `<linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
 const cloud = (x, y, z, o = .95) => `<g transform="translate(${x} ${y}) scale(${z})" fill="#fff" opacity="${o}"><circle r="42"/><circle cx="50" cy="-22" r="54"/><circle cx="108" r="42"/><rect x="0" width="108" height="42"/></g>`;
 const house = (x, y, z, c) => `<g transform="translate(${x} ${y}) scale(${z})">${pa('M-42 0Q-50-70-34-96H34Q50-70 42 0Z','#fff4e2')}${pa('M-15 0V-32a15 15 0 0 1 30 0V0Z','#a56a4a')}${pa('M-98-82C-92-160-46-190 0-190S92-160 98-82Q0-58-98-82Z',c)}${el(-42,-122,15,12,'#fff')}${el(22,-150,17,13,'#fff')}${el(56,-106,11,9,'#fff')}</g>`;
-// 집 모험을 하나 마칠 때마다 창문이 하나씩 켜진다. lit = 켜진 창문 수
-export const homeHouse = lit => `<svg viewBox="0 0 200 200" aria-hidden="true">${el(100,188,70,9,'#1f5e55','opacity=".28"')}${pa('M44 186Q36 120 46 84H154Q164 120 156 186Z','#fff4e2')}${pa('M8 92C14 28 54 6 100 6S186 28 192 92Q100 112 8 92Z','#ff7043')}${el(62,56,16,12,'#fff')}${el(120,36,17,12,'#fff')}${el(152,70,11,8,'#fff')}
-  ${[[60,112],[110,112],[60,148],[110,148]].map(([x, y], i) => (i < lit ? `<rect x="${x - 5}" y="${y - 5}" width="40" height="38" rx="12" fill="#ffe066" opacity=".45"/>` : '') + `<rect x="${x}" y="${y}" width="30" height="28" rx="8" fill="${i < lit ? '#ffd24a' : '#b9c7e6'}"/>`).join('')}</svg>`;
+// 집 모험을 하나 마칠 때마다 창문이 하나씩 켜진다. done = 마친 집 모험 수
+const ROOF = ['#ff7043','#4f8dff','#3cc47c','#a06bff'];
+// 네 개를 켤 때마다 지붕 색이 다른 다음 집으로 넘어간다
+export const homeHouse = done => { const lit = done ? (done - 1) % 4 + 1 : 0, roof = ROOF[Math.floor(Math.max(0, done - 1) / 4) % 4]; return `<svg viewBox="0 0 200 200" aria-hidden="true">${el(100,188,70,9,'#1f5e55','opacity=".28"')}${pa('M44 186Q36 120 46 84H154Q164 120 156 186Z','#fff4e2')}${pa('M8 92C14 28 54 6 100 6S186 28 192 92Q100 112 8 92Z',roof)}${el(62,56,16,12,'#fff')}${el(120,36,17,12,'#fff')}${el(152,70,11,8,'#fff')}
+  ${[[60,112],[110,112],[60,148],[110,148]].map(([x, y], i) => (i < lit ? `<rect x="${x - 5}" y="${y - 5}" width="40" height="38" rx="12" fill="#ffe066" opacity=".45"/>` : '') + `<rect x="${x}" y="${y}" width="30" height="28" rx="8" fill="${i < lit ? '#ffd24a' : '#b9c7e6'}"/>`).join('')}</svg>`; };
 const at = (x, y, z, s) => `<g transform="translate(${x} ${y}) scale(${z})">${s}</g>`;
 const shade = el(0,0,40,8,'#1f3a5e','opacity=".18"');
 const tree = c => shade + pa('M-9 0L-7-70H7L9 0Z','#b27a55') + `<circle cy="-104" r="52" fill="${c}"/>` + el(-18,-126,16,9,'#fff','opacity=".5" transform="rotate(-30 -18 -126)"');

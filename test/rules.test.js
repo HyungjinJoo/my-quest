@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../js/rules.js';
-import {tracedEnough} from '../js/strokes.js';
+import {GEAR} from '../js/art.js';
+import {tracedEnough, strokePaths} from '../js/strokes.js';
 
 test('이름을 받침에 맞게 부른다', () => {
   assert.equal(R.call('민준'), '민준아'); assert.equal(R.call('서아'), '서아야'); assert.equal(R.call('Leo'), 'Leo');
@@ -59,15 +60,33 @@ test('과목마다 하루에 하나, 장비는 그날 첫 퀘스트에만', () =
   assert.equal(R.finishSession(s, 'num', '2027-01-01'), false); assert.equal(s.done, 1); assert.equal(s.quests.eng.done, 0);
   assert.equal(R.finishSession(s, 'num', '2027-01-02'), true); assert.equal(s.done, 2); assert.equal(s.quests.num.done, 2);
 });
-test('5회차를 마치면 그 과목만 주차가 오르고 마지막 주차 8에서 멈춘다', () => {
-  const s = R.newState(); s.weeks.num = 8; for (let i = 0; i < 5; i++) R.finishSession(s, 'num', 'd' + i);
-  assert.deepEqual(s.weeks, {han: 1, num: 8, think: 2, eng: 1});
+test('5회차를 마치면 그 과목만 주차가 오르고 마지막 주차에서 멈춘다', () => {
+  const s = R.newState(); s.weeks.num = R.LAST_WEEK; for (let i = 0; i < 5; i++) R.finishSession(s, 'num', 'd' + i);
+  assert.deepEqual(s.weeks, {han: 1, num: 52, think: 2, eng: 1});
 });
 test('집 모험은 숫자 동굴 5회차마다 하나씩, 안 한 것부터 나온다', () => {
   const s = R.newState(); s.quests.han.done = 20; assert.equal(R.homeNext(s), null);
   s.quests.num.done = 4; assert.equal(R.homeNext(s), null); s.quests.num.done = 5; assert.equal(R.homeNext(s), 1);
   s.home[1] = '2027-01-01'; assert.equal(R.homeNext(s), null); s.quests.num.done = 27; assert.equal(R.homeOpen(s), 4); assert.equal(R.homeNext(s), 2);
   for (const w of [2, 3, 4]) s.home[w] = '2027-01-02'; assert.equal(R.homeNext(s), null); assert.equal(R.homeCount(s), 4);
+});
+test('새 묶음은 석 달에 하나씩 열리고 부모가 당기거나 미룰 수 있다', () => {
+  assert.equal(R.openDay(3), '2027-04-01'); assert.equal(R.openDay(4), '2027-07-01'); assert.equal(R.openDay(13), '2029-10-01'); assert.equal(R.openDay(3, -4), '2026-12-01'); assert.equal(R.openDay(6, 1), '2028-02-01');
+  const s = R.newState(), at = d => R.openPacks(s, d); assert.deepEqual(['2026-12-30', '2027-03-31', '2027-04-01', '2027-06-30', '2029-12-31', '2031-01-01'].map(at), [2, 2, 3, 3, 13, 13]);
+  s.shift = 1; assert.equal(at('2027-04-01'), 2); assert.equal(at('2027-05-01'), 3);
+  s.shift = 0; s.quests.han.done = 40; assert.ok(R.isFeast(s, 'han', '2027-03-31')); assert.ok(!R.isFeast(s, 'han', '2027-04-01')); assert.ok(!R.isFeast(s, 'num', '2027-03-31'));
+});
+test('잔치를 해도 배울 차례와 주차는 그대로고, 종류가 바뀌면 하다 만 방을 비운다', () => {
+  const s = R.newState(); s.quests.han.done = 40; s.weeks.han = 9; for (let i = 0; i < 7; i++) R.finishSession(s, 'han', 'd' + i, true);
+  assert.equal(s.quests.han.done, 47); assert.equal(R.learned(s, 'han'), 40); assert.equal(s.weeks.han, 9);
+  R.matchRooms(s, 'han', true); s.quests.han.did = [0]; R.matchRooms(s, 'han', true); assert.deepEqual(s.quests.han.did, [0]); R.matchRooms(s, 'han', false); assert.deepEqual(s.quests.han.did, []);
+});
+test('장비는 20개까지 날마다, 그 뒤로는 다섯 번마다 하나씩', () => {
+  assert.equal(GEAR.length, 100); for (const k of ['id', 'name', 'art']) assert.equal(new Set(GEAR.map(g => g[k])).size, 100, k);
+  assert.deepEqual([0, 1, 20, 24, 25, 30, 419, 420, 900].map(n => R.gearCount(n, 100)), [0, 1, 20, 20, 21, 22, 99, 100, 100]); assert.deepEqual([3, 20, 24, 25, 420].map(n => R.gearLeft(n, 100)), [1, 5, 1, 5, 0]);
+});
+test('묶음마다 집 모험이 하나씩 열리고 모두 마치면 마지막이 열린다', () => {
+  const s = R.newState(); for (const [n, want] of [[44, 4], [45, 5], [64, 5], [65, 6], [245, 15], [259, 15], [260, 16]]) { s.quests.num.done = n; assert.equal(R.homeOpen(s), want, String(n)); }
 });
 test('사흘 넘게 쉰 과목의 도깨비가 부른다', () => {
   const s = R.newState(); assert.equal(R.lonely(s, '2027-01-01'), null);
@@ -77,6 +96,12 @@ test('사흘 넘게 쉰 과목의 도깨비가 부른다', () => {
   R.finishSession(s, 'han', '2027-01-08'); assert.equal(R.lonely(s, '2027-01-09'), 'num');
   const all = R.newState(); all.done = 5; all.lastDay = '2027-01-01'; for (const k in all.quests) all.quests[k].last = '2027-01-01';
   assert.equal(R.lonely(all, '2027-02-01'), null); // 모두 함께 쉬었으면 한 과목만 부르지 않는다
+});
+test('글자를 모아 쓴 획은 칸 안에 있고, 한 획이라도 빼먹으면 아직이다', () => {
+  for (const ch of '가나공책쌍둥이할머니원숭이의사까치뼈왕관윷') {
+    const lines = strokePaths(ch).map(d => d.match(/-?[\d.]+ -?[\d.]+/g).map(p => p.split(' ').map(Number)));
+    assert.ok(lines.flat().every(([x, y]) => x >= 2 && x <= 104 && y >= 0 && y <= 104), ch); assert.ok(tracedEnough(ch, lines), ch); assert.equal(tracedEnough(ch, lines.slice(0, 1)), false, ch);
+  }
 });
 test('따라 쓰기: 대충 맞으면 통과, 한 획을 빼먹으면 아직', () => {
   assert.ok(tracedEnough('ㄴ', [[[30, 22], [28, 72], [76, 82]]]));

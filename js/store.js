@@ -1,5 +1,5 @@
 // 기록은 이 기기 안에만 저장한다.
-import {newState, AREAS, SUBJECTS, MONTH, LAST_WEEK} from './rules.js';
+import {newState, AREAS, SUBJECTS, MONTH, LAST_WEEK, HOMES, SHIFT} from './rules.js';
 const KEY = 'kids-learning';
 const clamp = (v, lo, hi, or) => Number.isInteger(v) && v >= lo && v <= hi ? v : or;
 
@@ -24,7 +24,19 @@ function extend(s) {
     for (const a of areas) if (s.weeks[a] === 4) s.weeks[a] = 5; // 부모가 낮춰 둔 주차는 그대로 둔다
   }
 }
-export const fresh = () => ({...newState(), months: MONTHS});
+// 2개월 차까지만 있던 때의 기록: 40회차 뒤의 잔치도 회차에 들어 있다. 잔치 수를 따로 적어 묶음 3을 처음부터 배우게 한다.
+// 표시는 months 와 따로 둔다. months 를 바꾸면 기기에 남아 있던 예전 앱이 20회차로 되돌린다
+const PACKED = 13;
+function packs(s) {
+  for (const [k, areas] of Object.entries(SUBJECTS)) {
+    const over = s.quests[k].done - MONTH * 2;
+    if (over < 0) continue;
+    if (over) s.feasts[k] = over;
+    s.party[k] = true; // 하다 만 방이 있으면 잔치의 방이다
+    for (const a of areas) if (s.weeks[a] === 8) s.weeks[a] = 9; // 부모가 낮춰 둔 주차는 그대로 둔다
+  }
+}
+export const fresh = () => ({...newState(), months: MONTHS, packs: PACKED});
 
 // 저장된 값이나 가져온 파일을 점검해 쓸 수 있는 상태로 만든다. 우리 기록이 아니면 null
 export function clean(raw) {
@@ -39,15 +51,21 @@ export function clean(raw) {
   s.stats = raw.stats && typeof raw.stats === 'object' ? raw.stats : {};
   s.wear = raw.wear && typeof raw.wear === 'object' ? raw.wear : {};
   // 집에서 하는 모험이 생기기 전의 기록에는 이 칸이 없다. 없거나 잘못된 값은 '아직 안 함'으로 읽는다
-  s.home = Object.fromEntries([1, 2, 3, 4].map(w => [w, day(raw.home?.[w])]).filter(([, d]) => d));
+  s.home = Object.fromEntries(Array.from({length: HOMES}, (_, i) => i + 1).map(w => [w, day(raw.home?.[w])]).filter(([, d]) => d));
   s.quests = newState().quests; delete s.today;
   if (!raw.quests) split(s);
   else for (const k in SUBJECTS) {
     const q = raw.quests[k];
     s.quests[k] = {done: clamp(q?.done, 0, 9999, 0), last: day(q?.last), did: Array.isArray(q?.did) ? q.did.filter(d => d === 'warm' || [0, 1, 2].includes(d)) : []};
   }
+  s.feasts = {}; s.party = {}; s.shift = clamp(raw.shift, -SHIFT, SHIFT, 0);
   if (raw.months !== MONTHS) extend(s);
-  s.months = MONTHS;
+  if (raw.packs !== PACKED) packs(s);
+  else for (const k in SUBJECTS) {
+    const n = clamp(raw.feasts?.[k], 1, s.quests[k].done, 0); if (n) s.feasts[k] = n;
+    if (typeof raw.party?.[k] === 'boolean') s.party[k] = raw.party[k];
+  }
+  s.months = MONTHS; s.packs = PACKED;
   return s;
 }
 export function load() { try { return clean(JSON.parse(localStorage.getItem(KEY))) ?? fresh(); } catch { return fresh(); } }
