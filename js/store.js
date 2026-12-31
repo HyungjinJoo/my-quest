@@ -1,5 +1,5 @@
 // 기록은 이 기기 안에만 저장한다.
-import {newState, AREAS, SUBJECTS, MONTH, LAST_WEEK, HOMES, SHIFT} from './rules.js';
+import {newState, AREAS, SUBJECTS, MONTH, PACKS, LAST_WEEK, HOMES, SHIFT} from './rules.js';
 const KEY = 'kids-learning';
 const clamp = (v, lo, hi, or) => Number.isInteger(v) && v >= lo && v <= hi ? v : or;
 
@@ -65,6 +65,9 @@ export function clean(raw) {
     const n = clamp(raw.feasts?.[k], 1, s.quests[k].done, 0); if (n) s.feasts[k] = n;
     if (typeof raw.party?.[k] === 'boolean') s.party[k] = raw.party[k];
   }
+  // 진도를 직접 고르기 전의 기록에는 이 칸이 없다. 없거나 잘못된 값은 '고른 적 없음'으로 읽는다
+  s.picks = {};
+  for (const k in SUBJECTS) { const p = raw.picks?.[k], n = clamp(p?.n, 1, 1e6, 0), pack = clamp(p?.pack, 1, PACKS, 0); if (n && pack) s.picks[k] = {n, pack}; }
   s.months = MONTHS; s.packs = PACKED;
   return s;
 }

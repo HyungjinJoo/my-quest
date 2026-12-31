@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {fresh, readFile, save, canSave} from '../js/store.js';
-import {record, finishSession} from '../js/rules.js';
+import {record, finishSession, setProgress, learned} from '../js/rules.js';
 import {merge, find, reconcile, move} from '../js/sync.js';
 import {idOf} from '../js/cloud.js';
 
@@ -82,4 +82,9 @@ test('저장할 수 없는 기기를 알아채고, 되는 기기에는 흔적을
     put({setItem() { throw new Error('가득 참'); }, removeItem() {}}); assert.equal(canSave(), false); assert.equal(save(fresh()), false);
     const kept = new Map(); put({setItem: (k, v) => kept.set(k, v), removeItem: k => kept.delete(k)}); assert.equal(canSave(), true); assert.equal(kept.size, 0);
   } finally { if (had) Object.defineProperty(globalThis, 'localStorage', had); else delete globalThis.localStorage; }
+});
+test('두 기기를 합칠 때 부모가 나중에 고른 진도가 남는다', () => {
+  const one = kid(); for (let i = 1; i <= 6; i++) finishSession(one, 'han', '2027-01-0' + i);
+  const two = copy(one); finishSession(two, 'han', '2027-01-07'); setProgress(one, 'han', 1, 2, '2027-01-07');
+  for (const m of [merge(one, two), merge(two, one)]) { assert.equal(learned(m, 'han'), 1); assert.deepEqual(m.picks, {han: {n: 1, pack: 1}}); assert.equal(m.weeks.han, 1); }
 });

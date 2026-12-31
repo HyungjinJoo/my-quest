@@ -244,6 +244,8 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 #parent .alert{background:#ffdbe5}
 #parent .danger{background:#ffdbe5}
 #parent select{width:auto}
+#parent .step-pick{display:grid;gap:8px;border-top:2px solid #e1e9f5;padding-top:12px}
+#parent .step-pick select{max-width:100%}
 #parent .cards label{display:flex;align-items:center;gap:12px}
 .file{display:grid;place-items:center;cursor:pointer}
 .file input{position:absolute;opacity:0;width:1px}

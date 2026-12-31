@@ -81,6 +81,22 @@ test('잔치를 해도 배울 차례와 주차는 그대로고, 종류가 바뀌
   assert.equal(s.quests.han.done, 47); assert.equal(R.learned(s, 'han'), 40); assert.equal(s.weeks.han, 9);
   R.matchRooms(s, 'han', true); s.quests.han.did = [0]; R.matchRooms(s, 'han', true); assert.deepEqual(s.quests.han.did, [0]); R.matchRooms(s, 'han', false); assert.deepEqual(s.quests.han.did, []);
 });
+test('부모가 고른 주차와 모험부터 배우고, 오늘 마친 과목도 바로 열린다', () => {
+  const day = '2027-01-05', s = R.newState(); for (let i = 1; i <= 8; i++) R.finishSession(s, 'num', i === 8 ? day : '2027-01-0' + (i % 4 + 1));
+  R.record(s, 'num/1+1', 'num', true, 8); R.record(s, 'han/ㄱ', 'han', true, 1); s.quests.num.did = [0]; const han = structuredClone(s.items['han/ㄱ']), days = s.done;
+  R.setProgress(s, 'num', 1, 3, day); // 뒤로: 회차는 줄지 않는다
+  assert.equal(R.learned(s, 'num'), 2); assert.equal(s.quests.num.done, 8); assert.equal(s.weeks.num, 1); assert.equal(s.weeks.think, 1); assert.equal(s.weeks.han, 1); assert.ok(R.canPlay(s, 'num', day)); assert.deepEqual(s.quests.num.did, []); assert.equal(s.items['num/1+1'].due, 9);
+  R.setProgress(s, 'num', 2, 4, day); assert.equal(R.learned(s, 'num'), 8); assert.equal(s.quests.num.done, 8); assert.deepEqual(s.feasts, {}); // 제자리로
+  R.setProgress(s, 'num', 20, 5, day); // 아직 열리지 않은 묶음 5
+  assert.equal(R.learned(s, 'num'), 99); assert.equal(s.quests.num.done, 99); assert.equal(s.items['num/1+1'].due, 100); assert.deepEqual(s.items['han/ㄱ'], han);
+  assert.ok(!R.isFeast(s, 'num', day)); assert.equal(s.done, days);
+  R.finishSession(s, 'num', day, false); assert.equal(s.weeks.num, 21); assert.ok(R.isFeast(s, 'num', day)); assert.ok(!R.isFeast(s, 'num', '2028-01-01')); assert.equal(R.canPlay(s, 'num', day), false);
+  assert.equal(s.done, days); assert.equal(R.replayOf(s, 'num').state.weeks.num, 20); // 장비는 하루에 하나, 다시 하면 고른 모험이 나온다
+});
+test('진도를 여러 번 앞뒤로 바꿔도 회차가 끝없이 늘지 않는다', () => {
+  const s = R.newState(); for (let i = 0; i < 100; i++) { R.setProgress(s, 'eng', 52, 5, 'd'); R.setProgress(s, 'eng', 1, 1, 'd'); }
+  assert.equal(s.quests.eng.done, 259); assert.equal(R.learned(s, 'eng'), 0);
+});
 test('장비는 20개까지 날마다, 그 뒤로는 다섯 번마다 하나씩', () => {
   assert.equal(GEAR.length, 100); for (const k of ['id', 'name', 'art']) assert.equal(new Set(GEAR.map(g => g[k])).size, 100, k);
   assert.deepEqual([0, 1, 20, 24, 25, 30, 419, 420, 900].map(n => R.gearCount(n, 100)), [0, 1, 20, 20, 21, 22, 99, 100, 100]); assert.deepEqual([3, 20, 24, 25, 420].map(n => R.gearLeft(n, 100)), [1, 5, 1, 5, 0]);

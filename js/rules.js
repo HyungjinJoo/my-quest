@@ -11,13 +11,14 @@ export const LAST_WEEK = TOTAL / 5;
 /* done, lastDay: 모험한 날 수와 마지막 날. 그날 첫 퀘스트를 마치면 하나 오르고 장비를 받는다
    home: 집에서 하는 모험을 마친 날. {주차: 날짜}
    quests: 과목마다 마친 회차(done), 마지막으로 마친 날(last), 지금 회차에서 끝낸 방(did)
-   feasts: 과목마다 done 가운데 잔치(복습만 하는 회차) 수. 새로 배운 회차는 done 에서 이것을 뺀 만큼이다
+   feasts: 과목마다 done 가운데 잔치(복습만 하는 회차)이거나 진도를 앞으로 되돌린 회차 수. 배울 차례는 done 에서 이것을 뺀 만큼이다
+   picks: 부모가 진도를 직접 고른 과목. {n: 고른 횟수, pack: 고른 묶음}. 고른 묶음은 여는 날이 아직이어도 배운다
    party: 과목마다 지금 did 가 잔치의 방인지. shift: 부모가 다음 묶음을 앞당기거나 미룬 달 수 */
 export const newState = () => ({
   v: 1, name: '', birth: '', hero: null, done: 0, lastDay: '',
   quests: Object.fromEntries(Object.keys(SUBJECTS).map(s => [s, {done: 0, last: '', did: []}])),
   weeks: {han: 1, num: 1, think: 1, eng: 1}, choices: {han: 3, num: 3, think: 3, eng: 3},
-  items: {}, stats: {}, wear: {}, home: {}, feasts: {}, party: {}, shift: 0
+  items: {}, stats: {}, wear: {}, home: {}, feasts: {}, party: {}, picks: {}, shift: 0
 });
 
 export function hasBatchim(word) {
@@ -55,10 +56,25 @@ export function openDay(pack, shift = 0) {
   return pack < FIRST.pack ? '' : `${FIRST.year + Math.floor(m / 12)}-${String((m % 12 + 12) % 12 + 1).padStart(2, '0')}-01`;
 }
 export const openPacks = (state, today) => { let p = FIRST.pack - 1; while (p < PACKS && openDay(p + 1, state.shift) <= today) p++; return p; };
-export const isFeast = (state, subject, today) => learned(state, subject) >= openPacks(state, today) * MONTH;
+// 과목마다 배울 수 있는 마지막 묶음. 부모가 고른 묶음은 여는 날이 아직이어도 배운다
+export const packsFor = (state, subject, today) => Math.max(openPacks(state, today), state.picks[subject]?.pack ?? 0);
+export const isFeast = (state, subject, today) => learned(state, subject) >= packsFor(state, subject, today) * MONTH;
 // 하다 만 방은 배우는 회차와 잔치가 서로 다르다. 그 사이에 종류가 바뀌었으면 처음부터 한다
 export function matchRooms(state, subject, feast) {
   if (!!state.party[subject] !== feast) { state.party[subject] = feast; state.quests[subject].did = []; }
+}
+
+/* 부모가 고른 주차의 slot 번째 모험부터 배우게 한다. 오늘 이미 마친 과목도 바로 할 수 있게 연다. 맞힌 기록, 장비, 레벨은 그대로다
+   회차(done)는 복습 차례를 세는 데 쓰므로 줄이지 않는다. 뒤로 가면 feasts 를 늘리고, 앞으로 가면 feasts 를 먼저 쓴 뒤 모자란 만큼만 done 과 복습할 때를 함께 민다 */
+export function setProgress(state, subject, week, slot, today) {
+  const q = state.quests[subject], move = (week - 1) * 5 + slot - 1 - learned(state, subject), feasts = state.feasts[subject] ?? 0;
+  const left = Math.max(0, feasts - move), jump = Math.max(0, move - feasts);
+  if (left) state.feasts[subject] = left; else delete state.feasts[subject];
+  if (jump) for (const it of Object.values(state.items)) if (SUBJECTS[subject].includes(it.area)) { it.due += jump; it.last += jump; }
+  Object.assign(q, {done: q.done + jump, last: q.last === today ? '' : q.last, did: []});
+  state.party[subject] = false;
+  state.picks[subject] = {n: (state.picks[subject]?.n ?? 0) + 1, pack: Math.ceil(week / 4)};
+  for (const a of SUBJECTS[subject]) state.weeks[a] = week;
 }
 
 // 집에서 하는 모험: 처음 넷은 숫자 동굴에서 한 주(5회차)를 마칠 때마다, 다음부터는 묶음마다 첫 주를 마치면 하나씩, 마지막은 모두 마치면 열린다

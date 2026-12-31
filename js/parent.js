@@ -1,6 +1,6 @@
 // 부모 화면
-import {AREAS, owner, status, dayKey, homeOpen, homeNext, homeCount, HOMES, MONTH, PACKS, SHIFT, learned, openPacks, openDay} from './rules.js';
-import {PLACE, labelOf} from './lesson.js';
+import {AREAS, owner, status, dayKey, homeOpen, homeNext, homeCount, HOMES, MONTH, PACKS, SHIFT, learned, openPacks, packsFor, openDay, slotOf, isFeast, setProgress, SUBJECTS, josa} from './rules.js';
+import {PLACE, labelOf, idsOf} from './lesson.js';
 import {readFile} from './store.js';
 import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from './family.js';
 import {koDay, sendMemo} from './memo.js';
@@ -161,7 +161,27 @@ function onlineCard(card, state, online, note = '') {
   };
 }
 
-export function parentView(root, state, data, {change, close, hello, check, help, unsaved, online}) {
+/* ---------- 진도 고르기 ---------- */
+const atText = (state, s) => isFeast(state, s, dayKey()) ? '배운 것을 복습하는 잔치' : `${state.weeks[s]}주차 ${slotOf(learned(state, s) + 1)}번째 모험`;
+// 그 주에 배우는 것을 몇 개만 보여 준다. 과목의 첫 영역(한글, 수, 영어)만 본다
+function lessonText(data, s, week) { const all = idsOf(data, s, week).map(labelOf); return all.slice(0, 8).join(', ') + (all.length > 8 ? ' …' : ''); }
+function stepCard(card, state, data, done) {
+  const pick = (s, k, name, body) => `<select data-pick="${s}" data-k="${k}" aria-label="${PLACE[s].name} ${name}">${body}</select>`, option = (n, text, now) => `<option value="${n}" ${n === now ? 'selected' : ''}>${text}</option>`;
+  // 주차가 52개라 묶음(네 주)마다 나누어 보여 준다
+  const weeks = now => Array.from({length: PACKS}, (_, p) => `<optgroup label="묶음 ${p + 1}">${data.weeks.slice(p * 4, p * 4 + 4).map((w, i) => option(p * 4 + i + 1, `${p * 4 + i + 1}주차 · ${esc(w.theme)}`, now)).join('')}</optgroup>`).join('');
+  card.innerHTML = `<h2>진도 고르기</h2><p>주차와 몇 번째 모험인지 고르고 ‘여기부터 하기’를 누르세요. 오늘 이미 한 과목도 바로 다시 열려요.</p>
+  ${Object.keys(PLACE).map(s => { const feast = isFeast(state, s, dayKey()), week = state.weeks[s];
+    return `<div class="step-pick"><p><b>${PLACE[s].name}</b> 지금은 ${atText(state, s)}</p><div class="row">${pick(s, 'week', '주차', weeks(week))}${pick(s, 'slot', '모험', [1, 2, 3, 4, 5].map(n => option(n, `${n}번째 모험`, feast ? 1 : slotOf(learned(state, s) + 1))).join(''))}<button class="small" data-start="${s}">여기부터 하기</button></div><p class="note" data-what="${s}">${esc(lessonText(data, s, week))}</p><div class="row" data-note="${s}" role="status"></div></div>`; }).join('')}
+  <p class="note">한 주는 모험 5번이에요. 골라도 맞힌 기록, 장비, 레벨은 그대로예요. 건너뛴 내용은 복습에 나오지 않고, 다시 고르면 언제든 되돌아갈 수 있어요. 집 모험은 숫자 진도에 맞춰 열려요.</p>`;
+  const value = (s, k) => +card.querySelector(`[data-pick=${s}][data-k=${k}]`).value;
+  card.querySelectorAll('[data-k=week]').forEach(el => { el.onchange = () => { card.querySelector(`[data-pick=${el.dataset.pick}][data-k=slot]`).value = 1; card.querySelector(`[data-what=${el.dataset.pick}]`).textContent = lessonText(data, el.dataset.pick, +el.value); }; });
+  card.querySelectorAll('[data-start]').forEach(b => { b.onclick = () => {
+    const s = b.dataset.start, before = atText(state, s); setProgress(state, s, value(s, 'week'), value(s, 'slot'), dayKey());
+    done(s, `${josa(PLACE[s].name, '을', '를')} ${atText(state, s)}부터 해요. (바꾸기 전: ${before})`);
+  }; });
+}
+
+export function parentView(root, state, data, {change, close, hello, check, help, unsaved, online, start}) {
   const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
   const homeWeek = homeNext(state) ?? homeOpen(state), home = homeWeek ? data.homes[homeWeek - 1] : null; // 지금 할 집 모험. 다 했으면 마지막에 한 것
   const weeksDone = Math.min(data.weeks.length, Math.floor(Math.max(...quests.map(([k]) => learned(state, k))) / 5)), text = data.weeks[weeksDone - 1]?.home, play = typeof text === 'string' ? text : null; // 집 모험이 없는 5~8주차에는 가장 앞선 과목이 마친 주의 놀이 글을 보여 준다
@@ -171,19 +191,20 @@ export function parentView(root, state, data, {change, close, hello, check, help
     all.sort((x, y) => y[1].wrong - x[1].wrong).forEach(([id, it]) => by[status(it)].push([labelOf(id) ?? `${themes[parseInt(id.split('/')[1]) - 1]} 놀이`, it.wrong]));
     return Object.entries(by).filter(([, v]) => v.length).map(([k, v]) => `<p><b>${k}</b> ${[...new Map(v)].map(([t, w]) => `<span class="chip ${w > 1 ? 'hard' : ''}">${esc(t)}</span>`).join('')}</p>`).join('') || '<p>아직 시작하지 않았어요.</p>';
   };
-  const packs = openPacks(state, dayKey()), ready = packs * MONTH, next = packs < PACKS ? packs + 1 : 0, coming = next ? data.weeks.slice((next - 1) * 4, next * 4) : [];
+  const packs = openPacks(state, dayKey()), next = packs < PACKS ? packs + 1 : 0, coming = next ? data.weeks.slice((next - 1) * 4, next * 4) : [];
   const shown = Math.min(themes.length, Math.max(packs * 4, ...Object.values(state.weeks))); // 진도는 열린 묶음까지만 고른다
   root.innerHTML = `<header><h1>${esc(owner(state.name))} 학습</h1><div class="row"><button class="small" id="p-help">사용 방법</button><button class="small" id="p-close">마을로 돌아가기</button></div></header>
   ${unsaved() ? '<section class="card alert"><h2>기록이 저장되지 않고 있어요</h2><p>앱을 닫으면 방금 한 것이 사라져요. 닫기 전에 먼저 내보내 주세요.</p><ol><li>아래 버튼으로 기록을 파일로 저장해요.</li><li>시크릿 모드(개인정보 보호 탭)라면 일반 창으로 열어요. 아니라면 기기의 저장 공간을 비워요.</li><li>앱을 다시 열어 기록을 가져와요.</li></ol><div class="row"><button class="small" data-out>내보내기</button></div><p role="status"></p></section>' : ''}
+  <section class="card" id="p-steps"></section>
   <section class="card ${online.link() ? '' : 'home'}" id="p-online"></section>
-  <section class="card"><h2>${state.done}일 모험했어요</h2>${quests.map(([s, q]) => `<p class="goal"><b>${PLACE[s].name}</b> ${learned(state, s) >= ready ? `묶음 ${packs}까지 마쳐 복습하고 있어요` : `${ready}번 중 ${learned(state, s)}번`}<span>${q.last ? `마지막으로 한 날 ${q.last.replaceAll('-', '. ')}.` : '아직 안 했어요'}</span></p><div class="bar"><i style="width:${Math.min(100, learned(state, s) / ready * 100)}%"></i></div>`).join('')}<p class="note">과목마다 하루에 한 번씩 할 수 있어요. 생각 놀이는 숫자 동굴에, 이야기와 말하기는 한글 숲의 다섯 번째 모험마다 나와요.</p></section>
+  <section class="card"><h2>${state.done}일 모험했어요</h2>${quests.map(([s, q]) => `<p class="goal"><b>${PLACE[s].name}</b> ${isFeast(state, s, dayKey()) ? `묶음 ${packsFor(state, s, dayKey())}까지 마쳐 복습하고 있어요` : `${atText(state, s)} 차례`}<span>${q.last ? `마지막으로 한 날 ${q.last.replaceAll('-', '. ')}.` : q.done ? '오늘 할 수 있어요' : '아직 안 했어요'}</span></p><div class="bar"><i style="width:${Math.min(100, learned(state, s) / (packsFor(state, s, dayKey()) * MONTH) * 100)}%"></i></div>`).join('')}<p class="note">과목마다 하루에 한 번씩 새로 배워요. 더 하고 싶으면 위에서 진도를 골라 주세요. 생각 놀이는 숫자 동굴에, 이야기와 말하기는 한글 숲의 다섯 번째 모험마다 나와요.</p></section>
   <section class="card"><h2>${next ? `다음은 묶음 ${next}` : '묶음이 모두 열렸어요'}</h2>${next ? `<p><b>${koDay(openDay(next, state.shift))}</b>에 열려요. 그때까지 배운 것을 잔치에서 복습해요.</p><p>${coming.map(w => esc(w.theme)).join(', ')}</p>` : '<p>입학 전까지 배운 것을 잔치에서 복습해요.</p>'}
   <p class="note">새 묶음은 석 달에 하나씩 열려요. 아래에서 처음에 맞힌 비율이 80%보다 낮으면 한 달 미루고 더 다져 주세요. 바꾸면 뒤의 묶음도 함께 움직여요.</p>
   <div class="row"><button class="small" data-shift="-1" ${!next || state.shift <= -SHIFT ? 'disabled' : ''}>한 달 당기기</button><button class="small" data-shift="1" ${state.shift >= SHIFT ? 'disabled' : ''}>한 달 미루기</button>${state.shift ? `<button class="small" data-shift="0">처음 날짜로</button>` : ''}</div><p id="p-shift" role="status"></p></section>
   ${home ? `<section class="card home"><h2>집 모험: ${home.title}</h2><p><b>준비물</b> ${home.need}</p><ol>${home.steps.map(t => `<li>${t.say}</li>`).join('')}</ol><p><b>안전하게</b> ${home.tip} 동전, 구슬, 자석처럼 작은 물건은 쓰지 마세요.</p><p><b>더 하고 싶으면</b> ${home.more}</p><p class="note">${state.home[homeWeek] ? `${state.home[homeWeek].replaceAll('-', '. ')}.에 마쳤어요.` : '마을의 ‘집’을 누르면 아이와 함께 할 수 있어요. 마치면 ‘다 했어요!’를 3초 눌러 주세요.'} 지금까지 ${HOMES}개 중 ${homeCount(state)}개를 했어요. 숫자 동굴에서 놀면 하나씩 열려요.</p></section>` : ''}
   ${play ? `<section class="card home"><h2>함께 할 놀이</h2><p>${play}</p></section>` : ''}
-  <div class="cards">${Object.entries(AREAS).map(([a, name]) => `<section class="card"><h2>${name}</h2><p class="rate">${rate(a) === null ? '기록 없음' : `처음에 맞힌 비율 <b>${rate(a)}%</b>`}</p>${chips(a)}<label for="wk-${a}">진도 <select id="wk-${a}" data-a="${a}">${themes.slice(0, shown).map((t, i) => `<option value="${i + 1}" ${state.weeks[a] === i + 1 ? 'selected' : ''}>${i + 1}주차</option>`).join('')}</select></label></section>`).join('')}</div>
-  <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 진도를 바꾸면 다음 퀘스트부터 적용돼요.</p>
+  <div class="cards">${Object.entries(AREAS).map(([a, name]) => `<section class="card"><h2>${name}</h2><p class="rate">${rate(a) === null ? '기록 없음' : `처음에 맞힌 비율 <b>${rate(a)}%</b>`}</p>${chips(a)}${a in SUBJECTS ? '' : `<label for="wk-${a}">진도 <select id="wk-${a}" data-a="${a}">${themes.slice(0, shown).map((t, i) => `<option value="${i + 1}" ${state.weeks[a] === i + 1 ? 'selected' : ''}>${i + 1}주차</option>`).join('')}</select></label>`}</section>`).join('')}</div>
+  <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 생각 놀이는 숫자 동굴에서 함께 나오고, 위에서 숫자 진도를 고르면 같은 주차로 맞춰져요. 생각 놀이만 따로 바꿀 수도 있어요.</p>
   <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form><p id="p-info-msg" role="status"></p></section>
   <section class="card"><h2>소리 확인</h2><p>누르면 “딩동” 소리와 아이 이름이 차례로 들려야 해요.</p><button class="small" id="p-sound">소리 들어 보기</button><p id="p-heard" role="status"></p></section>
   <section class="card" id="p-photo"></section>
@@ -194,9 +215,14 @@ export function parentView(root, state, data, {change, close, hello, check, help
   photoCard($('p-photo'), state); onlineCard($('p-online'), state, online);
   $('p-close').onclick = () => { mic?.stop(); close(); };
   $('p-help').onclick = () => { mic?.stop(); help(); };
-  root.querySelectorAll('select').forEach(s => { s.onchange = () => { state.weeks[s.dataset.a] = +s.value; change(state); }; });
+  stepCard($('p-steps'), state, data, (s, note) => {
+    change(state); parentView(root, state, data, {change, close, hello, check, help, unsaved, online, start});
+    const row = root.querySelector(`[data-note=${s}]`); row.innerHTML = `<span>${esc(note)}</span><button class="small ph-main">지금 바로 하기</button>`;
+    row.querySelector('button').onclick = () => { mic?.stop(); start(s); }; row.scrollIntoView({block: 'center'});
+  });
+  root.querySelectorAll('select[data-a]').forEach(s => { s.onchange = () => { state.weeks[s.dataset.a] = +s.value; change(state); }; });
   root.querySelectorAll('[data-shift]').forEach(b => { b.onclick = () => {
-    const by = +b.dataset.shift; state.shift = by ? state.shift + by : 0; change(state); parentView(root, state, data, {change, close, hello, check, help, unsaved, online});
+    const by = +b.dataset.shift; state.shift = by ? state.shift + by : 0; change(state); parentView(root, state, data, {change, close, hello, check, help, unsaved, online, start});
     const now = openPacks(state, dayKey()); root.querySelector('#p-shift').textContent = now !== packs ? now > packs ? `묶음 ${now}이 열렸어요.`.replace(/([2459])이/, '$1가') : '열렸던 묶음을 닫고 더 다져요. 기록은 그대로예요.' : '날짜를 바꿨어요.'; root.querySelector('[data-shift]').closest('.card').scrollIntoView({block: 'center'});
   }; });
   $('p-info').onsubmit = async e => {
@@ -221,7 +247,7 @@ export function parentView(root, state, data, {change, close, hello, check, help
     const file = e.target.files[0]; if (!file) return;
     const next = await readFile(file); e.target.value = '';
     if (!next) return msg('이 앱에서 내보낸 기록 파일이 아니에요. 지금 기록은 그대로예요.');
-    await online.imported(next); parentView(root, next, data, {change, close, hello, check, help, unsaved, online}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
+    await online.imported(next); parentView(root, next, data, {change, close, hello, check, help, unsaved, online, start}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
   };
   let sure = false;
   $('p-del').onclick = async e => { if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('이름과 학습 기록이 이 기기와 인터넷 저장소에서 모두 사라지고 되돌릴 수 없어요. 영웅 얼굴 사진과 가족 목소리는 위에서 따로 지울 수 있어요.'); } if (!await online.erase()) msg('인터넷 저장소의 기록을 지우지 못했어요. 인터넷에 연결한 뒤 다시 눌러 주세요. 아직 아무것도 지우지 않았어요.'); };

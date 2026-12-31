@@ -2,19 +2,19 @@
 import {SUBJECTS} from './rules.js';
 import {clean} from './store.js';
 
-/* 두 기기에서 따로 한 기록을 합친다. 과목마다 더 많이 한 쪽을 통째로 고른다. 문제 하나하나를 섞으면 복습 차례가 어긋난다 */
+/* 두 기기에서 따로 한 기록을 합친다. 과목마다 부모가 진도를 나중에 고른 쪽, 같으면 더 많이 한 쪽을 통째로 고른다. 문제 하나하나를 섞으면 복습 차례가 어긋난다 */
 const tries = (s, subject) => SUBJECTS[subject].reduce((n, a) => n + (s.stats[a]?.all ?? 0), 0);
 function ahead(a, b, subject) {
   const x = a.quests[subject], y = b.quests[subject];
-  return (x.done - y.done || (x.last > y.last) - (x.last < y.last) || x.did.length - y.did.length || tries(a, subject) - tries(b, subject)) >= 0 ? a : b;
+  return ((a.picks[subject]?.n ?? 0) - (b.picks[subject]?.n ?? 0) || x.done - y.done || (x.last > y.last) - (x.last < y.last) || x.did.length - y.did.length || tries(a, subject) - tries(b, subject)) >= 0 ? a : b;
 }
 export function merge(mine, theirs) {
   const later = mine.lastDay >= theirs.lastDay ? mine : theirs;
   const s = {...later, name: mine.name, birth: mine.birth, hero: mine.hero ?? theirs.hero, done: Math.max(mine.done, theirs.done), lastDay: later.lastDay,
-    home: {...theirs.home, ...mine.home}, quests: {}, feasts: {}, party: {}, weeks: {}, choices: {}, stats: {}, items: {}};
+    home: {...theirs.home, ...mine.home}, quests: {}, feasts: {}, party: {}, picks: {}, weeks: {}, choices: {}, stats: {}, items: {}};
   for (const [subject, areas] of Object.entries(SUBJECTS)) {
     const from = ahead(mine, theirs, subject);
-    for (const k of ['quests', 'feasts', 'party']) if (from[k][subject] !== undefined) s[k][subject] = from[k][subject];
+    for (const k of ['quests', 'feasts', 'party', 'picks']) if (from[k][subject] !== undefined) s[k][subject] = from[k][subject];
     for (const a of areas) {
       for (const k of ['weeks', 'choices', 'stats']) if (from[k][a] !== undefined) s[k][a] = from[k][a];
       for (const [id, it] of Object.entries(from.items)) if (it.area === a) s.items[id] = it;

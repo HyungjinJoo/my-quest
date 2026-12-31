@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, existsSync, readdirSync} from 'node:fs';
 import {clean, fresh} from '../js/store.js';
-import {newState, record, finishSession, learned, SUBJECTS, homeNext, homeOpen} from '../js/rules.js';
+import {newState, record, finishSession, learned, setProgress, SUBJECTS, homeNext, homeOpen} from '../js/rules.js';
 const at = p => new URL('../' + p, import.meta.url);
 
 test('내보낸 기록을 그대로 다시 읽는다', () => {
@@ -59,6 +59,12 @@ test('예전 앱이 잠깐 읽고 저장해도 새로 배운 회차 수가 남�
   const s = {...fresh(), name: '서아'}; for (let i = 0; i < 50; i++) finishSession(s, 'han', '2027-04-01', i >= 40 && i < 45);
   assert.equal(s.months, 2); // 예전 앱은 이 값이 2가 아니면 20회차로 되돌린다
   const c = clean(JSON.parse(JSON.stringify(s))); assert.equal(learned(c, 'han'), 45);
+});
+test('진도 고르기가 없던 기록도 그대로 열리고, 고른 진도는 다시 읽는다', () => {
+  const s = {...fresh(), name: '서아'}; for (let i = 0; i < 7; i++) finishSession(s, 'han', '2027-01-01'); const old = JSON.parse(JSON.stringify(s)); delete old.picks;
+  assert.deepEqual(clean(old), s);
+  for (const [week, slot] of [[30, 2], [3, 4], [1, 1]]) { setProgress(s, 'han', week, slot, '2027-01-01'); assert.deepEqual(clean(JSON.parse(JSON.stringify(s))), s); assert.equal(learned(s, 'han'), (week - 1) * 5 + slot - 1); }
+  for (const bad of [null, 'x', {han: 3}, {han: {n: 1, pack: 99}}]) assert.deepEqual(clean({...s, picks: bad}).picks, {});
 });
 test('집 모험이 없던 기록도 그대로 열리고, 마친 날은 다시 읽는다', () => {
   const s = {...fresh(), name: '서아', done: 7}; s.quests.num.done = 6; const old = JSON.parse(JSON.stringify(s)); delete old.home;
