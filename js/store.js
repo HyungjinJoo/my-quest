@@ -70,4 +70,12 @@ export function clean(raw) {
 }
 export function load() { try { return clean(JSON.parse(localStorage.getItem(KEY))) ?? fresh(); } catch { return fresh(); } }
 export function save(state) { try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { return false; } }
-export function erase() { try { localStorage.removeItem(KEY); } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ } }
+// 고른 파일에서 기록을 읽는다. 우리 기록이 아니면 null
+export async function readFile(file) { try { return clean(JSON.parse(await file.text())); } catch { return null; } }
+// 이 기기에 저장할 수 있는지 기록은 건드리지 않고 미리 본다
+export function canSave() { try { localStorage.setItem(`${KEY}-test`, '1'); localStorage.removeItem(`${KEY}-test`); return true; } catch { return false; } }
+// 인터넷 저장소와 이어진 정보 {id, rev, dirty}. 이어지지 않았으면 null (sync.js 의 reconcile 참고)
+const LINK = `${KEY}-link`;
+export function loadLink() { try { const l = JSON.parse(localStorage.getItem(LINK)); return /^[0-9a-f]{64}$/.test(l?.id) && Number.isInteger(l.rev) ? {id: l.id, rev: l.rev, dirty: l.dirty !== false} : null; } catch { return null; } }
+export function saveLink(link) { try { if (link) localStorage.setItem(LINK, JSON.stringify(link)); else localStorage.removeItem(LINK); } catch { /* 저장하지 못하면 다음에 열 때 다시 이름을 적는다 */ } }
+export function erase() { saveLink(null); try { localStorage.removeItem(KEY); } catch { /* 저장소를 못 쓰면 지울 것도 없다 */ } }

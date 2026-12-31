@@ -1,13 +1,13 @@
 // 부모 화면
 import {AREAS, owner, status, dayKey, homeOpen, homeNext, homeCount, HOMES, MONTH, PACKS, SHIFT, learned, openPacks, openDay} from './rules.js';
 import {PLACE, labelOf} from './lesson.js';
-import {clean, erase} from './store.js';
+import {readFile} from './store.js';
 import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from './family.js';
+import {koDay, sendMemo} from './memo.js';
 import * as voice from './voice.js';
 import {ANIMALS, drawHero, setFace} from './art.js';
 import {START, ZOOM, fit, square, shrink, cut, loadPhoto, savePhoto, removePhoto} from './photo.js';
 
-const koDay = d => { const [y, m, n] = d.split('-').map(Number); return `${y}년 ${m}월 ${n}일`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 // 파일로 내보낸다. 공유 창을 쓸 수 있으면 공유 창으로. 보여 줄 말을 돌려준다
@@ -132,7 +132,30 @@ function photoCard(card, state) {
   loadPhoto().then(p => { if (p && mine === turn && !now) { kept = p; setFace(p.face); show(); } }).catch(() => msg('이 기기에서는 사진을 저장할 수 없어요.'));
 }
 
-export function parentView(root, state, data, {change, close, hello, check}) {
+/* ---------- 다른 기기에서 이어 하기 ---------- */
+// 맞추고 나면 기록이 새것으로 바뀔 수 있으므로 부모 화면을 통째로 다시 그린다 (online.show)
+function onlineCard(card, state, online, note = '') {
+  const link = online.link(), $ = s => card.querySelector(s), again = t => { if (card.isConnected) onlineCard(card, state, online, t); };
+  const button = (id, text) => `<button class="small" id="${id}">${text}</button>`;
+  card.classList.toggle('home', !link);
+  card.innerHTML = `<h2>다른 기기에서 이어 하기</h2>${link
+    ? `<p>다른 기기에서 이름 <b>${esc(state.name)}</b>, 생일 <b>${koDay(state.birth)}</b>을 똑같이 적으면 이어서 할 수 있어요.</p><p>${link.dirty ? '아직 올리지 못한 기록이 있어요. 인터넷이 되면 저절로 올라가요.' : '기록을 모두 올렸어요.'}</p><div class="row">${button('o-memo', '이름과 생일 보내 두기')}${button('o-sync', '지금 맞추기')}${button('o-leave', '이 기기에서 나가기')}</div>`
+    : `<p>지금은 기록이 이 기기에만 있어요. 켜면 이름, 생일, 학습 기록이 인터넷 저장소에 저장되어 어느 기기에서든 이어서 할 수 있어요.</p><p>이름과 생일을 아는 사람은 기록을 볼 수 있으니 가족끼리만 써 주세요. 사진과 가족 목소리는 올리지 않아요.</p>${state.birth ? `<div class="row">${button('o-start', '켜기')}</div>` : '<p><b>아래 ‘아이 정보’에 생일을 먼저 적어 주세요.</b></p>'}`}
+  <p id="o-msg" role="status">${esc(note)}</p>`;
+  const SAY = {ok: '맞췄어요.', later: '조금 뒤에 다시 맞출게요.', offline: '인터넷 저장소에 연결하지 못했어요. 연결되면 저절로 올라가요.', gone: '인터넷 저장소에서 기록이 지워졌어요. 이 기기의 기록은 그대로예요.', off: ''};
+  const run = work => async e => { e.target.disabled = true; $('#o-msg').textContent = '맞추고 있어요…'; const r = await work(); if (card.isConnected && !card.closest('[hidden]')) online.show(SAY[r]); };
+  if ($('#o-start')) $('#o-start').onclick = run(online.start);
+  if (!link) return;
+  $('#o-memo').onclick = async () => { const t = await sendMemo(state.name, state.birth); if ($('#o-msg')) $('#o-msg').textContent = t; };
+  $('#o-sync').onclick = run(online.sync);
+  let sure = false;
+  $('#o-leave').onclick = async e => {
+    if (!sure) { sure = true; e.target.textContent = '정말 나가려면 한 번 더 누르세요'; $('#o-msg').textContent = '이 기기에서만 나가요. 이름과 생일을 다시 적으면 이어서 할 수 있어요. 영웅 얼굴 사진과 가족 목소리는 이 기기에 남아요.'; return; }
+    if (!await online.leave()) again('아직 올리지 못한 기록이 있어 나가지 않았어요. 인터넷에 연결한 뒤 다시 눌러 주세요.');
+  };
+}
+
+export function parentView(root, state, data, {change, close, hello, check, help, unsaved, online}) {
   const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
   const homeWeek = homeNext(state) ?? homeOpen(state), home = homeWeek ? data.homes[homeWeek - 1] : null; // 지금 할 집 모험. 다 했으면 마지막에 한 것
   const weeksDone = Math.min(data.weeks.length, Math.floor(Math.max(...quests.map(([k]) => learned(state, k))) / 5)), text = data.weeks[weeksDone - 1]?.home, play = typeof text === 'string' ? text : null; // 집 모험이 없는 5~8주차에는 가장 앞선 과목이 마친 주의 놀이 글을 보여 준다
@@ -144,7 +167,9 @@ export function parentView(root, state, data, {change, close, hello, check}) {
   };
   const packs = openPacks(state, dayKey()), ready = packs * MONTH, next = packs < PACKS ? packs + 1 : 0, coming = next ? data.weeks.slice((next - 1) * 4, next * 4) : [];
   const shown = Math.min(themes.length, Math.max(packs * 4, ...Object.values(state.weeks))); // 진도는 열린 묶음까지만 고른다
-  root.innerHTML = `<header><h1>${esc(owner(state.name))} 학습</h1><button class="small" id="p-close">마을로 돌아가기</button></header>
+  root.innerHTML = `<header><h1>${esc(owner(state.name))} 학습</h1><div class="row"><button class="small" id="p-help">사용 방법</button><button class="small" id="p-close">마을로 돌아가기</button></div></header>
+  ${unsaved() ? '<section class="card alert"><h2>기록이 저장되지 않고 있어요</h2><p>앱을 닫으면 방금 한 것이 사라져요. 닫기 전에 먼저 내보내 주세요.</p><ol><li>아래 버튼으로 기록을 파일로 저장해요.</li><li>시크릿 모드(개인정보 보호 탭)라면 일반 창으로 열어요. 아니라면 기기의 저장 공간을 비워요.</li><li>앱을 다시 열어 기록을 가져와요.</li></ol><div class="row"><button class="small" data-out>내보내기</button></div><p role="status"></p></section>' : ''}
+  <section class="card ${online.link() ? '' : 'home'}" id="p-online"></section>
   <section class="card"><h2>${state.done}일 모험했어요</h2>${quests.map(([s, q]) => `<p class="goal"><b>${PLACE[s].name}</b> ${learned(state, s) >= ready ? `묶음 ${packs}까지 마쳐 복습하고 있어요` : `${ready}번 중 ${learned(state, s)}번`}<span>${q.last ? `마지막으로 한 날 ${q.last.replaceAll('-', '. ')}.` : '아직 안 했어요'}</span></p><div class="bar"><i style="width:${Math.min(100, learned(state, s) / ready * 100)}%"></i></div>`).join('')}<p class="note">과목마다 하루에 한 번씩 할 수 있어요. 생각 놀이는 숫자 동굴에, 이야기와 말하기는 한글 숲의 다섯 번째 모험마다 나와요.</p></section>
   <section class="card"><h2>${next ? `다음은 묶음 ${next}` : '묶음이 모두 열렸어요'}</h2>${next ? `<p><b>${koDay(openDay(next, state.shift))}</b>에 열려요. 그때까지 배운 것을 잔치에서 복습해요.</p><p>${coming.map(w => esc(w.theme)).join(', ')}</p>` : '<p>입학 전까지 배운 것을 잔치에서 복습해요.</p>'}
   <p class="note">새 묶음은 석 달에 하나씩 열려요. 아래에서 처음에 맞힌 비율이 80%보다 낮으면 한 달 미루고 더 다져 주세요. 바꾸면 뒤의 묶음도 함께 움직여요.</p>
@@ -153,21 +178,31 @@ export function parentView(root, state, data, {change, close, hello, check}) {
   ${play ? `<section class="card home"><h2>함께 할 놀이</h2><p>${play}</p></section>` : ''}
   <div class="cards">${Object.entries(AREAS).map(([a, name]) => `<section class="card"><h2>${name}</h2><p class="rate">${rate(a) === null ? '기록 없음' : `처음에 맞힌 비율 <b>${rate(a)}%</b>`}</p>${chips(a)}<label for="wk-${a}">진도 <select id="wk-${a}" data-a="${a}">${themes.slice(0, shown).map((t, i) => `<option value="${i + 1}" ${state.weeks[a] === i + 1 ? 'selected' : ''}>${i + 1}주차</option>`).join('')}</select></label></section>`).join('')}</div>
   <p class="note">분홍색은 두 번 이상 헷갈린 것이에요. 진도를 바꾸면 다음 퀘스트부터 적용돼요.</p>
-  <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form></section>
+  <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form><p id="p-info-msg" role="status"></p></section>
   <section class="card"><h2>소리 확인</h2><p>누르면 “딩동” 소리와 아이 이름이 차례로 들려야 해요.</p><button class="small" id="p-sound">소리 들어 보기</button><p id="p-heard" role="status"></p></section>
   <section class="card" id="p-photo"></section>
   <section class="card" id="p-family"></section>
-  <section class="card"><h2>기록 보관</h2><p>기록은 이 기기에만 있어요. 앱을 지우기 전에 내보내 두세요.</p><div class="row"><button class="small" id="p-out">내보내기</button><label class="small file" for="p-in">가져오기<input id="p-in" type="file" accept="application/json,.json"></label><button class="small danger" id="p-del">모두 지우기</button></div><p id="p-msg" role="status"></p></section>`;
+  <section class="card"><h2>기록 파일</h2><p>기록을 파일로도 남겨 둘 수 있어요. 실수로 지웠을 때 되살리는 비상용이에요.</p><div class="row"><button class="small" data-out>내보내기</button><label class="small file" for="p-in">가져오기<input id="p-in" type="file" accept="application/json,.json"></label><button class="small danger" id="p-del">모두 지우기</button></div><p id="p-msg" role="status"></p></section>`;
   const $ = id => root.querySelector('#' + id), msg = t => { $('p-msg').textContent = t; };
   mic?.stop(); mic = null; const redrawFamily = familyCard($('p-family'), () => state.name);
-  photoCard($('p-photo'), state);
+  photoCard($('p-photo'), state); onlineCard($('p-online'), state, online);
   $('p-close').onclick = () => { mic?.stop(); close(); };
+  $('p-help').onclick = () => { mic?.stop(); help(); };
   root.querySelectorAll('select').forEach(s => { s.onchange = () => { state.weeks[s.dataset.a] = +s.value; change(state); }; });
   root.querySelectorAll('[data-shift]').forEach(b => { b.onclick = () => {
-    const by = +b.dataset.shift; state.shift = by ? state.shift + by : 0; change(state); parentView(root, state, data, {change, close, hello, check});
+    const by = +b.dataset.shift; state.shift = by ? state.shift + by : 0; change(state); parentView(root, state, data, {change, close, hello, check, help, unsaved, online});
     const now = openPacks(state, dayKey()); root.querySelector('#p-shift').textContent = now !== packs ? now > packs ? `묶음 ${now}이 열렸어요.`.replace(/([2459])이/, '$1가') : '열렸던 묶음을 닫고 더 다져요. 기록은 그대로예요.' : '날짜를 바꿨어요.'; root.querySelector('[data-shift]').closest('.card').scrollIntoView({block: 'center'});
   }; });
-  $('p-info').onsubmit = e => { e.preventDefault(); const name = $('p-name').value.trim(); if (!name) return; state.name = name; state.birth = $('p-birth').value; change(state); root.querySelector('h1').textContent = `${owner(name)} 학습`; redrawFamily(); hello(name); };
+  $('p-info').onsubmit = async e => {
+    e.preventDefault(); const name = $('p-name').value.trim(), birth = $('p-birth').value, note = t => { if ($('p-info-msg')) $('p-info-msg').textContent = t; }; if (!name) return;
+    if (online.link()) {
+      if (!birth) return note('생일이 있어야 다른 기기에서 이어서 할 수 있어요.');
+      note('바꾸고 있어요…'); const r = await online.rename(name, birth);
+      if (r !== 'ok') return note(r === 'taken' ? '이 이름과 생일로 된 기록이 이미 있어요. 바꾸지 않았어요.' : '인터넷에 연결한 뒤 다시 눌러 주세요. 바꾸지 않았어요.');
+      close(); return hello(name);
+    }
+    state.name = name; state.birth = birth; change(state); note(''); root.querySelector('h1').textContent = `${owner(name)} 학습`; redrawFamily(); onlineCard($('p-online'), state, online); hello(name);
+  };
   const HEARD = {
     ok: '기기가 소리를 냈어요. 안 들렸다면 음량을 올리고, 무음 모드와 블루투스 이어폰 연결을 확인해 주세요.',
     noKorean: '소리는 냈지만 이 기기에서 한국어 목소리를 찾지 못했어요. 기기 설정에서 한국어 음성을 내려받아 주세요.',
@@ -175,13 +210,13 @@ export function parentView(root, state, data, {change, close, hello, check}) {
     none: '이 화면에서는 말소리를 낼 수 없어요. 카카오톡 같은 앱 안에서 열었다면 사파리나 크롬으로 열어 주세요.'
   };
   $('p-sound').onclick = async () => { $('p-heard').textContent = '소리를 내고 있어요…'; const r = await check(); if ($('p-heard')) $('p-heard').textContent = HEARD[r]; };
-  $('p-out').onclick = async () => msg(await send(JSON.stringify(state), `학습기록-${dayKey()}.json`));
+  root.querySelectorAll('[data-out]').forEach(b => { b.onclick = async () => { b.closest('.card').querySelector('[role=status]').textContent = await send(JSON.stringify(state), `학습기록-${dayKey()}.json`); }; });
   $('p-in').onchange = async e => {
-    let next = null; try { next = clean(JSON.parse(await e.target.files[0].text())); } catch { /* 아래에서 알린다 */ }
-    e.target.value = '';
+    const file = e.target.files[0]; if (!file) return;
+    const next = await readFile(file); e.target.value = '';
     if (!next) return msg('이 앱에서 내보낸 기록 파일이 아니에요. 지금 기록은 그대로예요.');
-    change(next); parentView(root, next, data, {change, close, hello, check}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
+    await online.imported(next); parentView(root, next, data, {change, close, hello, check, help, unsaved, online}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
   };
   let sure = false;
-  $('p-del').onclick = e => { if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('이름과 학습 기록이 모두 사라지고 되돌릴 수 없어요. 영웅 얼굴 사진과 가족 목소리는 위에서 따로 지울 수 있어요.'); } erase(); location.reload(); };
+  $('p-del').onclick = async e => { if (!sure) { sure = true; e.target.textContent = '정말 지우려면 한 번 더 누르세요'; return msg('이름과 학습 기록이 이 기기와 인터넷 저장소에서 모두 사라지고 되돌릴 수 없어요. 영웅 얼굴 사진과 가족 목소리는 위에서 따로 지울 수 있어요.'); } if (!await online.erase()) msg('인터넷 저장소의 기록을 지우지 못했어요. 인터넷에 연결한 뒤 다시 눌러 주세요. 아직 아무것도 지우지 않았어요.'); };
 }

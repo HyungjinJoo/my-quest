@@ -1,0 +1,15 @@
+{
+  "rules": {
+    "records": {
+      "$id": {
+        ".read": "$id.matches(/^[0-9a-f]{64}$/)",
+        ".write": "$id.matches(/^[0-9a-f]{64}$/) && (!newData.exists() || newData.child('rev').val() === (data.exists() ? data.child('rev').val() : 0) + 1)",
+        ".validate": "newData.hasChildren(['rev', 'data']) || newData.hasChildren(['rev', 'moved'])",
+        "rev": {".validate": "newData.isNumber()"},
+        "data": {".validate": "newData.isString() && newData.val().length < 500000"},
+        "moved": {".validate": "newData.isString() && newData.val().matches(/^[0-9a-f]{64}$/)"},
+        "$other": {".validate": false}
+      }
+    }
+  }
+}

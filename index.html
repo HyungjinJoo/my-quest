@@ -18,18 +18,24 @@
 </head>
 <body>
 <svg id="bg" viewBox="0 0 1200 820" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+<p id="unsaved" role="alert" hidden>기록이 저장되지 않아요. 부모님을 불러 주세요!</p>
 <main>
   <div id="guide" hidden><div id="cat"></div><p id="talk" aria-live="polite"></p><button class="round" id="again" aria-label="다시 듣기"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="#fff"/><path d="M16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button></div>
 
-  <section id="open"><h1 id="title">열두 띠 모험</h1><div id="openers"></div><button class="go" id="go" disabled>준비하고 있어요</button></section>
+  <section id="open"><h1 id="title">열두 띠 모험</h1><div id="openers"></div><button class="go" id="go" disabled>준비하고 있어요</button><button class="small" id="how">사용 방법 (부모님용)</button></section>
 
   <section id="join" hidden><form id="form">
-    <h2>누가 모험을 떠나나요?</h2><p>부모님이 처음 한 번만 적어 주세요. 이 기기에만 저장돼요.</p>
+    <h2>누가 모험을 떠나나요?</h2><p>이름과 생일을 적으면 하던 모험을 이어서 할 수 있어요.</p>
     <label for="name">부르는 이름 (성은 빼고)<input id="name" maxlength="10" autocomplete="off" placeholder="예: 민준" required></label>
-    <label for="birth">생일 (안 적어도 돼요)<input id="birth" type="date"></label>
+    <label for="birth">생일<input id="birth" type="date" required></label>
     <div class="hear"><span id="hello"></span><button type="button" class="small" id="hear">들어 보기</button></div>
     <p class="note">발음이 어색하면 소리 나는 대로 고쳐 적어 주세요.</p>
-    <button class="go">영웅 고르기</button></form></section>
+    <button class="go">모험 떠나기</button>
+    <p id="join-msg" role="status"></p>
+    <ul id="join-tips" hidden><li>성을 빼고 적었나요? 별명으로 적었을 수도 있어요.</li><li>생일의 연도가 맞나요? 양력과 음력도 봐 주세요.</li><li>하던 기기가 있으면 <b>부모 → 다른 기기에서 이어 하기</b>에 이름과 생일이 나와요.</li></ul><button type="button" class="small" id="fresh" hidden></button>
+    <p class="note">이름, 생일, 학습 기록이 인터넷 저장소에 저장돼요. 이름과 생일을 아는 사람은 기록을 볼 수 있으니 가족끼리만 써 주세요.</p></form>
+    <div class="sheet" id="memo" hidden><h2>이름과 생일을 남겨 두세요</h2><p>다른 기기에서 이어서 하려면 똑같이 적어야 해요. 카카오톡 나에게 보내기나 메모에 보내 두면 잊어도 괜찮아요.</p>
+    <p class="hear" id="memo-who"></p><button class="small" id="memo-send">이름과 생일 보내 두기</button><p id="memo-msg" role="status"></p><button class="go" id="memo-go">영웅 고르기</button></div></section>
 
   <section id="choose" hidden><div id="ring"><div id="pick"><div id="big"></div><button class="go" id="with" hidden>같이 갈래!</button></div></div></section>
 
@@ -43,6 +49,7 @@
   <section id="lit" hidden><div id="glow"></div><button class="go back">마을로 가기</button></section>
   <section id="clear" hidden><div id="won"></div><button class="go back">마을로 가기</button></section>
   <section id="parent" hidden></section>
+  <section id="help" hidden></section>
 </main>
 <script type="module" src="js/app.js"></script>
 </body>

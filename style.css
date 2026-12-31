@@ -36,7 +36,7 @@ section{position:absolute;inset:0}
 #openers svg{width:33%}
 #join{display:grid;place-items:center;padding:16px;overflow:auto}
 form{display:grid;gap:14px}
-#form{background:#fff;border-radius:30px;padding:clamp(20px,4vmin,38px);width:min(100%,480px)}
+#form,.sheet{background:#fff;border-radius:30px;padding:clamp(20px,4vmin,38px);width:min(100%,480px)}
 h2{font-size:clamp(28px,5vmin,40px);line-height:1.1}
 label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
 input:not([type=file]),select{width:100%;min-height:52px;border:2px solid #8a9bc4;border-radius:12px;background:#fff;padding:8px 14px;font-size:19px}
@@ -45,7 +45,15 @@ input[type=date]{-webkit-appearance:none;appearance:none;display:block;box-sizin
 input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .hear{display:flex;gap:12px;align-items:center;justify-content:space-between;background:#e4f3ff;border-radius:14px;padding:8px 8px 8px 16px}
 .note{font-size:16px}
-#form .go{font-size:28px}
+#form .go,.sheet .go{font-size:28px}
+.sheet{display:grid;gap:14px}
+.sheet .hear{padding:14px 16px}
+#fresh,#memo-send{background:var(--yellow);box-shadow:none}
+#join-msg:empty,#memo-msg:empty{display:none}
+#join-tips{margin:0;padding:12px 14px 12px 34px;background:#e4f3ff;border-radius:14px;font-size:16px}
+/* 저장하지 못할 때의 알림. 화면을 가리지 않게 앱 전체를 그만큼 내린다 */
+#unsaved{position:fixed;z-index:9;top:env(safe-area-inset-top);left:0;right:0;height:40px;display:grid;place-items:center;background:#b3123f;color:#fff;font-size:clamp(15px,4.2vw,20px);white-space:nowrap}
+.unsaved main{top:calc(env(safe-area-inset-top) + 40px)}
 
 #ring{position:absolute;inset:17vmin 0 3vmin}
 .zo{position:absolute;transform:translate(-50%,-50%);width:clamp(58px,14vmin,124px);aspect-ratio:1;border-radius:50%;background:color-mix(in srgb,var(--c) 28%,#fff);border:5px solid var(--c);padding:0;transition:transform .2s}
@@ -72,6 +80,8 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .tools{position:absolute;right:20px;bottom:18px;display:flex;gap:12px}
 #bag{font-size:24px;min-width:90px;min-height:80px;background:var(--yellow);box-shadow:0 5px 0 #dba41d}
 #grown{align-self:end}
+/* 부모가 볼 알림이 있으면 단추에 점을 찍는다 */
+#grown.due span::after{content:"";display:inline-block;width:12px;height:12px;margin-left:8px;border-radius:50%;background:var(--pink)}
 /* 부모가 3초 눌러야 하는 단추. 누르는 동안 색이 차오른다 */
 .press{position:relative;overflow:hidden}
 .press::before{content:"";position:absolute;inset:0;background:var(--yellow);transform:scaleX(0);transform-origin:left}
@@ -222,16 +232,17 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 #clear{display:grid;place-content:center;justify-items:center;gap:2.5vmin;padding-top:15vmin}
 #won{width:min(48vmin,64vw)}
 
-#parent{background:#eef6ff;overflow:auto;-webkit-overflow-scrolling:touch;padding:clamp(16px,3vw,36px);display:grid;gap:18px;align-content:start;user-select:text;-webkit-user-select:text}
-#parent>*{width:min(100%,1080px);margin-inline:auto}
-#parent header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
-#parent h1{font-size:38px;line-height:1.1}
-#parent h2{font-size:26px}
-#parent .card{position:static;background:#fff;border-radius:22px;padding:20px 22px;display:grid;gap:12px;align-content:start}
-#parent .home{background:#ffeeb0}
-#parent ol{margin:0;padding-left:1.4em}
+:is(#parent,#help){background:#eef6ff;overflow:auto;-webkit-overflow-scrolling:touch;padding:clamp(16px,3vw,36px);display:grid;gap:18px;align-content:start;user-select:text;-webkit-user-select:text}
+:is(#parent,#help)>*{width:min(100%,1080px);margin-inline:auto}
+:is(#parent,#help) header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center}
+:is(#parent,#help) h1{font-size:38px;line-height:1.1}
+:is(#parent,#help) h2{font-size:26px}
+:is(#parent,#help) .card{position:static;background:#fff;border-radius:22px;padding:20px 22px;display:grid;gap:12px;align-content:start}
+:is(#parent,#help) .home{background:#ffeeb0}
+:is(#parent,#help) :is(ol,ul){margin:0;padding-left:1.4em}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:18px}
-#parent .small{background:#dcecff;box-shadow:none}
+:is(#parent,#help) .small{background:#dcecff;box-shadow:none}
+#parent .alert{background:#ffdbe5}
 #parent .danger{background:#ffdbe5}
 #parent select{width:auto}
 #parent .cards label{display:flex;align-items:center;gap:12px}

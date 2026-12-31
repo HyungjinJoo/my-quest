@@ -3,10 +3,14 @@
 import {ANIMALS, CAT, GEAR, draw, drawHero, setFace, goblin, gear, gearIcon, scene, pathColor, homeHouse} from './art.js';
 import * as R from './rules.js';
 import {buildSession, joinMonths, PLACE} from './lesson.js';
-import {load, save} from './store.js';
+import {load, save as write, canSave, loadLink, saveLink, erase} from './store.js';
+import {db, idOf} from './cloud.js';
+import {find, reconcile, merge, move} from './sync.js';
+import {koDay, sendMemo} from './memo.js';
 import * as voice from './voice.js';
 import {makeGames} from './games.js';
 import {parentView} from './parent.js';
+import {helpView} from './help.js';
 import {loadClips} from './family.js';
 import {loadPhoto} from './photo.js';
 
@@ -17,6 +21,10 @@ let state = load(), data, session, won = false, screen = '', visit = 0;
 const feastNow = s => R.isFeast(state, s, R.dayKey());
 // 오늘 할 회차를 만든다. 다음 묶음이 열리기 전이면 잔치(복습)다
 function open(subject) { const feast = feastNow(subject); R.matchRooms(state, subject, feast); return buildSession(data, state, subject, feast); }
+// 저장에 실패하면 화면 맨 위에 알리고, 다시 저장되면 지운다
+let unsaved = false;
+function warn(on) { unsaved = on; $('unsaved').hidden = !on; document.body.classList.toggle('unsaved', on); }
+function save(s) { const ok = write(s); warn(!ok); if (link && !link.dirty) setLink({...link, dirty: true}); return ok; }
 const keep = next => { state = next; save(state); entitle(); };
 // 시작 화면, 브라우저 탭, 홈 화면에 추가할 때의 이름을 아이 이름으로 맞춘다
 function entitle() {
@@ -24,6 +32,45 @@ function entitle() {
   $('title').textContent = document.title = t; $('title').style.setProperty('--len', t.length);
   document.querySelector('meta[name=apple-mobile-web-app-title]').content = t;
 }
+/* ---------- 인터넷 저장소와 맞추기. 기기에 먼저 저장하고, 화면이 바뀔 때와 인터넷이 다시 될 때 올린다 ---------- */
+let link = loadLink(), running = null;
+function setLink(l) { link = l; saveLink(l); }
+// 저장소에서 받은 기록으로 바꾼다
+function take(next, l) { state = next; warn(!write(state)); setLink(l); entitle(); }
+const FREE = ['', 'open', 'town', 'closet', 'clear', 'lit']; // 기록이 바뀌어도 하던 일이 끊기지 않는 화면
+// 'ok' 맞췄음 | 'later' 하던 일을 마치면 맞춤 | 'offline' 저장소에 닿지 못함 | 'gone' 저장소에서 지워짐 | 'off' 이어지지 않음
+function sync(now = false) { return running ??= meet(now).finally(() => { running = null; }); }
+async function meet(now) {
+  if (!link) return 'off';
+  const before = JSON.stringify(state), id = link.id; let r;
+  try { r = await reconcile(db, JSON.parse(before), link); } catch { return 'offline'; }
+  if (link?.id !== id) return 'later';
+  const played = JSON.stringify(state) !== before; // 맞추는 사이에 더 했으면 다음에 다시 올린다
+  if (r.gone) { setLink(null); return 'gone'; }
+  if (!r.state) { setLink({...r.link, dirty: played}); return played ? 'later' : 'ok'; }
+  if (!now && !FREE.includes(screen)) return 'later';
+  take(played ? merge(state, r.state) : r.state, {...r.link, dirty: played});
+  if (screen === 'town') show('town');
+  return 'ok';
+}
+// 부모 화면에서 쓰는 기능. 앞서 맞추던 것이 있으면 끝난 뒤에 한다
+const settle = async () => { await running; return sync(true); };
+const online = {
+  link: () => link, sync: settle, show(note) { show('parent'); $('o-msg').textContent = note; $('p-online').scrollIntoView({block: 'center'}); },
+  async start() { setLink({id: await idOf(state.name, state.birth), rev: 0, dirty: true}); return settle(); },
+  // 이름과 생일을 바꾼다: 'ok' | 'offline' | 'taken' 이미 다른 기록이 쓰고 있음
+  async rename(name, birth) {
+    const id = await idOf(name, birth), next = {...state, name, birth};
+    if (id === link.id) { keep(next); return 'ok'; }
+    if (await settle() !== 'ok') return 'offline';
+    try { const l = await move(db, {...state, name, birth}, link, id); if (!l) return 'taken'; take({...state, name, birth}, l); return 'ok'; } catch { return 'offline'; }
+  },
+  // 이 기기에서만 나간다. 올리지 못한 기록이 있으면 나가지 않는다
+  async leave() { if (await settle() !== 'ok' || link?.dirty) return false; erase(); location.reload(); return true; },
+  async erase() { await running; if (link) try { await db.remove(link.id); } catch { return false; } erase(); location.reload(); return true; },
+  // 다른 아이의 기록 파일을 가져왔으면 지금 이어진 기록을 덮어쓰지 않게 끊는다
+  async imported(next) { if (link && await idOf(next.name, next.birth) !== link.id) setLink(null); keep(next); }
+};
 const me = () => R.call(state.name), hero = () => ANIMALS[state.hero];
 
 /* ---------- 고양이 대장의 말. 20초 동안 반응이 없으면 두 번까지 이름을 부른다 ---------- */
@@ -38,14 +85,15 @@ addEventListener('pointerdown', () => { nudges = 0; rest(); }, true);
 function show(next) {
   screen = next; visit++; voice.hush(); clearTimeout(idle); nudges = 0;
   document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== next; });
-  $('guide').hidden = ['open', 'join', 'parent'].includes(next);
+  $('guide').hidden = ['open', 'join', 'parent', 'help'].includes(next);
   $('bg').innerHTML = scene(['town', 'map', 'room'].includes(next) ? next : next === 'home' ? 'town' : 'sky', session?.place.ground);
   VIEW[next]?.();
+  if (['town', 'map', 'clear'].includes(next)) sync();
 }
 
 /* ---------- 화면 ---------- */
 const VIEW = {
-  join() { $('name').value = state.name; $('birth').value = state.birth; hello(); },
+  join() { asked(); $('form').hidden = false; $('memo').hidden = true; $('name').value = state.name; $('birth').value = state.birth; hello(); },
   choose() {
     // 2023년 설날은 1월 22일. 그 전에 태어났으면 호랑이띠
     const [y, m, d] = (state.birth || '2023-06-01').split('-').map(Number), tti = (y - (y === 2023 && m === 1 && d < 22 ? 5 : 4)) % 12;
@@ -59,7 +107,7 @@ const VIEW = {
     const today = R.dayKey(), open = Object.keys(PLACE).filter(s => R.canPlay(state, s, today)), calling = R.lonely(state, today), others = ANIMALS.filter((_, i) => i !== state.hero), birthday = state.birth && state.birth.slice(5) === today.slice(5);
     $('folks').innerHTML = [[49, 7], [57, 3], [65, 7]].map(([x, b], i) => `<div class="folk" style="left:${x}%;--b:${b}%">${draw(others[(i * 3 + state.done) % 11])}</div>`).join('');
     $('me').innerHTML = drawHero(hero(), state.wear); $('me').classList.toggle('sleepy', !open.length);
-    $('lv').textContent = `레벨 ${state.done + 1}`; $('bag').hidden = !state.done;
+    $('lv').textContent = `레벨 ${state.done + 1}`; $('bag').hidden = !state.done; $('grown').classList.toggle('due', !link);
     $('gates').innerHTML = Object.entries(PLACE).map(([s, p]) => { const can = open.includes(s);
       return `<button class="gate ${s === calling ? 'calling' : ''}" data-s="${s}" ${can ? '' : 'disabled'} aria-label="${p.name}${can ? '' : ', 오늘은 끝'}">${goblin(s, can ? 0 : 1)}<span class="sign">${p.sign}</span><span class="nth">${can ? `${state.quests[s].done + 1}번째 모험` : '오늘은 끝! ⭐'}</span></button>`; }).join('');
     const task = R.homeNext(state); $('house').hidden = !R.homeOpen(state); $('house').classList.toggle('wait', !!task);
@@ -104,8 +152,11 @@ const VIEW = {
     $('won').innerHTML = ''; redraw($('won'), drawHero(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
     say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
   },
-  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`), check: () => voice.check(`${me()}, 안녕!`)}); }
+  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`), check: () => voice.check(`${me()}, 안녕!`), help: () => help('parent'), unsaved: () => unsaved, online}); },
+  help() { helpView($('help'), () => show(helpFrom)); }
 };
+let helpFrom = 'open'; // 사용 방법을 닫으면 돌아갈 화면
+const help = from => { helpFrom = from; show('help'); };
 
 /* ---------- 던전 지도 ---------- */
 const SPOTS = {2: [[33, 58], [76, 60]], 3: [[27, 58], [53, 46], [80, 58]]}, WARM = [8, 78];
@@ -168,9 +219,29 @@ async function playRoom(i) {
 
 /* ---------- 누르기 ---------- */
 const hello = () => { const n = $('name').value.trim(); $('hello').textContent = n ? `“${R.call(n)}, 안녕!”` : '이름을 적으면 이렇게 불러요'; return n; };
-$('name').oninput = hello;
+$('name').oninput = () => { hello(); asked(); }; $('birth').oninput = () => asked();
 $('hear').onclick = () => { const n = hello(); if (n) voice.speak(`${R.call(n)}, 안녕!`); else $('name').focus(); };
-$('form').onsubmit = e => { e.preventDefault(); const n = hello(); if (!n) return $('name').focus(); state.name = n; state.birth = $('birth').value; keep(state); show('choose'); };
+// 이름과 생일로 하던 기록을 찾는다. 없거나 찾지 못하면 까닭을 알리고 새로 시작할지 묻는다
+function asked(text = '', fresh = '', tips = false) { $('join-tips').hidden = !tips; $('join-msg').textContent = text; $('fresh').hidden = !fresh; $('fresh').textContent = fresh; }
+let looking = false;
+$('form').onsubmit = async e => {
+  e.preventDefault(); const name = hello(), birth = $('birth').value; if (looking) return;
+  if (!name) return $('name').focus(); if (!birth) return $('birth').focus();
+  looking = true; asked('하던 기록이 있는지 찾고 있어요…');
+  let got; try { got = await find(db, await idOf(name, birth)); } catch { got = undefined; }
+  looking = false; if (screen !== 'join' || $('name').value.trim() !== name || $('birth').value !== birth) return asked();
+  if (got) { take(got.state, got.link); show(state.hero === null ? 'choose' : 'town'); if (screen === 'town') say(`${me()}, 다시 만나서 반가워! 하던 모험을 이어서 하자.`); }
+  else if (got === null) asked('이 이름과 생일로 된 기록이 없어요. 전에 했다면 이것을 봐 주세요.', '처음이에요, 새로 시작', true);
+  else asked('인터넷 저장소에 연결하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요. 새로 시작해도 나중에 연결되면 하던 기록과 합쳐져요.', '이 기기에서 먼저 시작');
+};
+$('fresh').onclick = async () => {
+  state.name = hello(); state.birth = $('birth').value; const id = await idOf(state.name, state.birth);
+  setLink({id, rev: 0, dirty: true}); keep(state); sync();
+  // 영웅을 고르기 전에 이름과 생일을 남겨 두라고 한 번 권한다
+  $('form').hidden = true; $('memo').hidden = false; $('memo-msg').textContent = ''; $('memo-who').textContent = `${state.name}, ${koDay(state.birth)}`;
+};
+$('memo-send').onclick = async () => { $('memo-msg').textContent = await sendMemo(state.name, state.birth); };
+$('memo-go').onclick = () => show('choose');
 $('ring').onclick = e => {
   const b = e.target.closest('.zo'); if (!b) return;
   const i = +b.dataset.i, a = ANIMALS[i]; $('with').dataset.i = i;
@@ -201,15 +272,19 @@ function holdFor(el, act) {
   el.onpointerup = el.onpointerleave = el.onpointercancel = release;
 }
 holdFor($('grown'), () => show('parent'));
+$('grown').onclick = () => { if (screen === 'town') say('부모님은 3초 동안 꾹 눌러 주세요!'); };
 holdFor($('did'), () => { if (screen !== 'home') return; state.home[R.homeNext(state)] = R.dayKey(); save(state); show('lit'); });
 $('did').onclick = () => { if (screen === 'home') say('다 했으면 부모님이 꾹 눌러 주세요!'); };
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.hush(); clearTimeout(idle); } else if (screen === 'town') show('town'); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.hush(); clearTimeout(idle); } else if (screen === 'town') show('town'); sync(); });
+addEventListener('online', () => sync());
 
 /* ---------- 시작 ---------- */
 $('cat').innerHTML = draw(CAT); $('openers').innerHTML = [ANIMALS[2], ANIMALS[3], ANIMALS[4]].map(a => draw(a)).join('');
 $('go').onclick = () => { voice.unlock(); show(!state.name ? 'join' : state.hero === null ? 'choose' : 'town'); };
-$('bg').innerHTML = scene('sky'); entitle();
+warn(!canSave());
+$('how').onclick = () => help('open');
+$('bg').innerHTML = scene('sky'); entitle(); sync();
 try {
   data = joinMonths(await Promise.all(Array.from({length: R.PACKS}, async (_, i) => (await fetch(`data/month${i + 1}.json`)).json()))); await voice.setup();
   // 가족 목소리나 사진을 못 읽거나 늦으면 기계 음성과 동물 얼굴로 시작한다. 늦게라도 읽으면 그때부터 쓴다
