@@ -34,7 +34,7 @@ export async function run(count, stop, only) {
     for (let t = 0; ; t++) {
       if (t > 6000) throw new Error(`멈춤: ${document.querySelector('main>section:not([hidden])').id} / ${kind()} / ${$('talk').textContent}`);
       const on = id => !$(id).hidden;
-      if (on('town')) { const g = document.querySelector(`.gate:not(:disabled)${only ? `[data-s=${only}]` : ''}`); if (g) g.click(); else { nextDay(); log.nights = (log.nights ?? 0) + 1; document.querySelector('#closet .back').click(); } }
+      if (on('town')) { const g = document.querySelector(`.gate:not(.over)${only ? `[data-s=${only}]` : ''}`); if (g) g.click(); else { nextDay(); log.nights = (log.nights ?? 0) + 1; document.querySelector('#closet .back').click(); } }
       else if (on('map')) document.querySelector('.room.now')?.click();
       else if (on('room')) { if (stop?.(kind())) return 'stopped'; step(); }
       else if (on('clear')) { log.days++; $('clear').querySelector('.back').click(); await wait(30); break; }

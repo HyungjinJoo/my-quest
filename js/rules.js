@@ -130,6 +130,16 @@ export function weakest(state, n, areas, max) {
 export const status = it => it.mastered ? '익힘' : it.step >= 2 ? '익숙해짐' : '배우는 중';
 export const adjustChoices = (now, rate) => rate >= .8 ? Math.min(4, now + 1) : rate < .5 ? Math.max(2, now - 1) : now;
 
+// 오늘 마친 회차를 다시 할 때 쓰는 기록: 그 회차를 마치기 바로 전의 진도다. 진짜 기록은 건드리지 않는다
+export function replayOf(state, subject) {
+  const s = structuredClone(state), feast = !!s.party[subject], n = learned(s, subject);
+  s.quests[subject].done--;
+  if (feast) s.feasts[subject]--;
+  // 5회차를 마치며 오른 주차를 되돌린다. 모든 회차를 마쳤을 때는 주차가 오르지 않고 멈춰 있다
+  else if (slotOf(n) === 5 && n < TOTAL) for (const a of SUBJECTS[subject]) s.weeks[a] = Math.max(1, s.weeks[a] - 1);
+  return {state: s, feast};
+}
+
 // 과목 하나의 회차를 마친다. 그날 첫 퀘스트였으면 true (장비를 받는다)
 export function finishSession(state, subject, today, feast = learned(state, subject) >= TOTAL) {
   const q = state.quests[subject];

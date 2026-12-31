@@ -1,5 +1,5 @@
 // 인터넷이 되면 새 파일을 받고, 안 되거나 느리면 저장해 둔 파일로 연다.
-const CACHE = 'kids-learning-12';
+const CACHE = 'kids-learning-13';
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/art.js', 'js/cloud.js', 'js/family.js', 'js/games.js', 'js/help.js', 'js/lesson.js', 'js/memo.js', 'js/parent.js', 'js/photo.js', 'js/rules.js', 'js/store.js', 'js/strokes.js', 'js/sync.js', 'js/voice.js', 'data/month1.json', 'data/month2.json', 'data/month3.json', 'data/month4.json', 'data/month5.json', 'data/month6.json', 'data/month7.json', 'data/month8.json', 'data/month9.json', 'data/month10.json', 'data/month11.json', 'data/month12.json', 'data/month13.json', 'data/voice.json', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

@@ -218,11 +218,12 @@ function engQuestions(data, week, slot, ask) {
 
 // 과목 하나의 다음 회차. 방은 둘(문제 3개 + 2개), 한글 5회차만 이야기·말하기·대장 셋이다
 // n 은 복습 간격을 세는 회차, at 은 배울 차례인 회차다. 잔치를 하면 n 만 오른다
-export function buildSession(data, state, subject, feast = learned(state, subject) >= TOTAL) {
+// again 은 같은 회차를 몇 번째 다시 하는지다. 문제는 같고 보기 자리와 묻는 방법이 바뀐다
+export function buildSession(data, state, subject, feast = learned(state, subject) >= TOTAL, again = 0) {
   const n = state.quests[subject].done + 1, at = learned(state, subject) + 1, slot = slotOf(at), info = data.weeks[weekOf(at) - 1], areas = SUBJECTS[subject], place = PLACE[subject];
-  const rng = rngFrom(n), ask = (id, mode) => { const area = id.split('/')[0]; return question(data, id, {choices: state.choices[area], rng, week: feast ? Math.max(1, Math.min(state.weeks[area], Math.ceil((at - 1) / 5))) : state.weeks[area], mode, name: state.name}); };
+  const rng = rngFrom(n + again * 10007), ask = (id, mode) => { const area = id.split('/')[0]; return question(data, id, {choices: state.choices[area], rng, week: feast ? Math.max(1, Math.min(state.weeks[area], Math.ceil((at - 1) / 5))) : state.weeks[area], mode, name: state.name}); };
   const boss = questions => ({key: 'boss', boss: true, title: '대장 도깨비', sign: '👑', questions});
-  const base = {subject, n, feast, place: slot === 5 && !feast ? CASTLE : place, warm: feast ? [] : pickReviews(state, n, areas).map(id => ask(id))};
+  const base = {subject, n, feast, place: slot === 5 && !feast ? CASTLE : place, warm: feast || again ? [] : pickReviews(state, n, areas).map(id => ask(id))};
   const questions = feast ? weakest(state, n, areas, 5).map(id => ask(id, /^han\/[^:]+$/.test(id) && !/[ㄱ-ㅣ]/.test(id) && rng() < .4 ? 'merge' : undefined)) // 친구들의 잔치: 덜 익힌 것 위주
     : subject === 'han' ? hanQuestions(data, state.weeks.han, slot, n, ask) : subject === 'num' ? numQuestions(data, state.weeks, slot, ask) : engQuestions(data, state.weeks.eng, slot, ask);
 

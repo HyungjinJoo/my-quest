@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {buildSession, joinMonths, jamo, batchim, heard, count, read, idsOf, question, rngFrom, labelOf} from '../js/lesson.js';
-import {newState, record, finishSession, SUBJECTS, PACKS, TOTAL, HOMES} from '../js/rules.js';
+import {newState, record, finishSession, SUBJECTS, PACKS, TOTAL, HOMES, replayOf, matchRooms, learned} from '../js/rules.js';
 import {hasStrokes} from '../js/strokes.js';
 import {clean} from '../js/store.js';
 const data = joinMonths(Array.from({length: PACKS}, (_, i) => i + 1).map(m => JSON.parse(readFileSync(new URL(`../data/month${m}.json`, import.meta.url)))));
@@ -138,4 +138,19 @@ test('집 모험 16개가 빠짐없이 있고, 부모 화면의 이름이 비지
   assert.equal(data.homes.length, HOMES); for (const h of data.homes) { assert.equal(h.steps.length, 3); assert.ok(h.title && h.need && h.say && h.tip && h.more && h.steps.every(t => t.pic.length && t.name && t.say)); }
   for (let w = 1; w <= data.weeks.length; w++) for (const a of ['han', 'num', 'eng']) for (const id of idsOf(data, a, w)) assert.ok(labelOf(id) && !/undefined|NaN/.test(labelOf(id)), id);
   assert.deepEqual(['num/c13', 'num/h3h', 'num/6-2', 'num/v13:17', 'eng/^bear', 'han/글:수박'].map(labelOf), ['13개 세기', '3시 30분 시계', '6−2', '13과 17 비교', 'bear 첫소리', '글: 수박']);
+});
+test('오늘 마친 회차를 다시 열면 같은 문제가 나오고 진짜 기록은 그대로다', () => {
+  const asked = s => s.rooms.map(r => [r.key, r.questions.map(q => q.id ?? q.text ?? q.say[0])]);
+  for (const subject of ['han', 'num', 'eng']) {
+    const s = newState();
+    for (let i = 1; i <= TOTAL; i++) {
+      const first = buildSession(data, s, subject, false); finishSession(s, subject, 'd' + i, false);
+      const before = structuredClone(s), r = replayOf(s, subject), again = buildSession(data, r.state, subject, r.feast, 2);
+      assert.deepEqual(asked(again), asked(first), `${subject} ${i}`); assert.deepEqual(again.warm, []); assert.deepEqual(s, before);
+    }
+  }
+  // 잔치를 마친 날에는 잔치를 다시 한다
+  const s = newState(); s.quests.han.done = 40; s.weeks.han = 9; record(s, 'han/ㄱ', 'han', true, 1); matchRooms(s, 'han', true); finishSession(s, 'han', 'd', true);
+  const r = replayOf(s, 'han'), again = buildSession(data, r.state, 'han', r.feast, 1);
+  assert.equal(again.feast, true); assert.equal(learned(r.state, 'han'), 40); assert.ok(again.rooms[0].questions.length);
 });
