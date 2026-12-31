@@ -9,7 +9,7 @@ import {find, reconcile, merge, move} from './sync.js';
 import {koDay, sendMemo} from './memo.js';
 import * as voice from './voice.js';
 import {makeGames} from './games.js';
-import {parentView} from './parent.js';
+import {parentView, stepView, holdFor} from './parent.js';
 import {helpView} from './help.js';
 import {loadClips} from './family.js';
 import {loadPhoto} from './photo.js';
@@ -87,7 +87,7 @@ function say(parts, shown = '') {
 addEventListener('pointerdown', () => { nudges = 0; rest(); }, true);
 
 function show(next) {
-  screen = next; visit++; voice.hush(); clearTimeout(idle); nudges = 0;
+  screen = next; visit++; if ($('drawer').open) $('drawer').close(); voice.hush(); clearTimeout(idle); nudges = 0;
   document.querySelectorAll('main > section').forEach(s => { s.hidden = s.id !== next; });
   $('guide').hidden = ['open', 'join', 'parent', 'help'].includes(next);
   $('bg').innerHTML = scene(['town', 'map', 'room'].includes(next) ? next : next === 'home' ? 'town' : 'sky', session?.place.ground);
@@ -157,7 +157,7 @@ const VIEW = {
     $('won').innerHTML = ''; redraw($('won'), drawHero(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
     say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
   },
-  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`), check: () => voice.check(`${me()}, 안녕!`), help: () => help('parent'), unsaved: () => unsaved, online, start: enter}); },
+  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`), check: () => voice.check(`${me()}, 안녕!`), help: () => help('parent'), unsaved: () => unsaved, online}); },
   help() { helpView($('help'), () => show(helpFrom)); }
 };
 let helpFrom = 'open'; // 사용 방법을 닫으면 돌아갈 화면
@@ -271,16 +271,12 @@ $('house').onclick = () => {
   else say(R.homeCount(state) === R.HOMES ? '우리 집 창문이 모두 환해!' : '다음 집 모험은 숫자 동굴에서 더 놀면 열려!');
 };
 $('steps').onclick = e => { const b = e.target.closest('.step'); if (b) say(data.homes[R.homeNext(state) - 1].steps[b.dataset.i].say); };
-// 아이가 실수로 누르지 않게 3초 동안 눌러야 하는 단추
-function holdFor(el, act) {
-  let timer; const release = () => { clearTimeout(timer); el.classList.remove('hold'); };
-  el.onpointerdown = () => { release(); el.classList.add('hold'); timer = setTimeout(() => { release(); act(); }, 3000); };
-  el.onpointerup = el.onpointerleave = el.onpointercancel = release;
-}
-holdFor($('grown'), () => show('parent'));
-$('grown').onclick = () => { if (screen === 'town') say('부모님은 3초 동안 꾹 눌러 주세요!'); };
-holdFor($('did'), () => { if (screen !== 'home') return; state.home[R.homeNext(state)] = R.dayKey(); save(state); show('lit'); });
-$('did').onclick = () => { if (screen === 'home') say('다 했으면 부모님이 꾹 눌러 주세요!'); };
+$('grown').onclick = () => show('parent');
+// 진도 고르기 창. 열려 있는 동안은 screen 을 바꿔 두어, 다른 기기의 기록이 들어와 고르던 것이 바뀌지 않게 한다
+$('steer').onclick = () => { screen = 'steer'; voice.hush(); stepView($('drawer'), state, data, {change: keep, close: () => show('town'), start: enter}); $('drawer').showModal(); $('drawer').scrollTop = 0; };
+$('drawer').oncancel = e => { e.preventDefault(); show('town'); };
+$('drawer').onclick = e => { if (e.target === $('drawer') && e.clientX < $('drawer').getBoundingClientRect().left) show('town'); }; // 창 바깥을 누르면 닫는다
+holdFor($('did'), () => { if (screen !== 'home') return; state.home[R.homeNext(state)] = R.dayKey(); save(state); show('lit'); }, () => { if (screen === 'home') say('다 했으면 부모님이 꾹 눌러 주세요!'); });
 document.addEventListener('click', voice.wake, true); // 누른 순간에만 소리를 다시 켤 수 있다
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.hush(); clearTimeout(idle); } else if (screen === 'town') show('town'); sync(); });
