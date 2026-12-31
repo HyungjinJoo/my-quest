@@ -1,14 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 // 브라우저에만 있는 것을 흉내 낸다. 녹음은 1초짜리이고, silent 면 끝났다는 신호를 보내지 않는다
-const spoken = [], played = []; let silent = false, state = 'running', broken = false;
-class Ctx { get state() { return state; } resume() { return state === 'running' ? Promise.resolve() : new Promise(() => {}); } createGain() { return {gain: {}, connect: x => x}; }
+const spoken = [], played = []; let silent = false, state = 'running', broken = false, frozen = false, made = 0, filed = 0;
+class Ctx { constructor() { made++; } get currentTime() { return frozen ? 1 : performance.now(); } close() { return Promise.resolve(); } get state() { return state; } resume() { return state === 'running' ? Promise.resolve() : new Promise(() => {}); } createGain() { return {gain: {}, connect: x => x}; }
   decodeAudioData() { return broken ? Promise.reject(new Error('못 읽음')) : Promise.resolve({sampleRate: 100, duration: 1, getChannelData: () => new Float32Array(100).fill(.5)}); }
   createBufferSource() { const s = {connect: x => x, stop() {}, start() { played.push(s); if (!silent) setTimeout(() => s.onended(), 20); }}; return s; } }
 globalThis.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
 globalThis.speechSynthesis = {getVoices: () => [], resume() {}, cancel() {}, speak(u) { if (u.text.trim()) spoken.push(u.text); setTimeout(() => u.onend?.(), 5); }};
 globalThis.window = {AudioContext: Ctx, speechSynthesis};
-const {bestVoice, speak, hush, unlock, setClips} = await import('../js/voice.js');
+globalThis.Audio = class { play() { filed++; setTimeout(() => this.onended?.(), 20); return Promise.resolve(); } pause() {} };
+const {bestVoice, speak, hush, unlock, setClips, wake, hear, record} = await import('../js/voice.js');
 const v = (name, lang = 'ko-KR', voiceURI = name) => ({name, lang, voiceURI});
 const pick = (list, lang = 'ko-KR') => bestVoice(list, lang)?.name;
 
@@ -23,7 +24,7 @@ test('안드로이드의 ko_KR 도 찾고, 품질이 같으면 먼저 온 것을
 test('로봇 목소리뿐이면 그것이라도 쓰고, 없으면 비워 둔다', () => { assert.equal(pick([v('Eddy')]), 'Eddy'); assert.equal(pick([v('영어', 'en-US')]), undefined); });
 
 const clip = () => ({type: 'audio/mp4', data: new ArrayBuffer(8)});
-const reset = () => { spoken.length = played.length = 0; silent = broken = false; state = 'running'; unlock(); setClips(new Map([['최고야!', clip()]])); };
+const reset = () => { spoken.length = played.length = 0; silent = broken = frozen = false; filed = 0; state = 'running'; unlock(); setClips(new Map([['최고야!', clip()]])); };
 const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(r, ms, '멈춤'))]);
 
 test('녹음한 문장은 녹음으로, 나머지는 기계 음성으로 차례대로 들려준다', async () => {
@@ -37,3 +38,20 @@ test('녹음을 들려줄 수 없으면 기계 음성으로 읽는다', async ()
   reset(); broken = true; await speak('최고야!'); assert.deepEqual(spoken, ['최고야!']);
   reset(); state = 'suspended'; await speak('최고야!'); assert.deepEqual(spoken, ['최고야!']); assert.equal(played.length, 0);
 });
+
+// 마이크를 흉내 낸다. 멈추면 바로 녹음이 끝난다
+Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {mediaDevices: {getUserMedia: async () => ({getTracks: () => [{stop() {}}]})}}});
+globalThis.MediaRecorder = class { state = 'inactive'; mimeType = 'audio/mp4'; start() { this.state = 'recording'; } stop() { this.state = 'inactive'; this.ondataavailable({data: 'x'}); this.onstop(); } };
+
+test('마이크를 쓴 뒤 화면을 누르면 소리 장치를 한 번만 새로 만든다', async () => {
+  reset(); wake(); const before = made; const r = await record(); r.stop(); await r.done; assert.equal(played.length, 1);
+  wake(); wake(); assert.equal(made, before + 1); assert.equal(await hear('최고야!'), true); assert.equal(played.length, 2);
+});
+test('소리 장치가 멈춰 있어도 듣기는 녹음을 들려주고, 기계 음성으로 바꾸지 않는다', async () => {
+  reset(); state = 'suspended'; assert.equal(await within(hear('최고야!'), 2000), true); assert.equal(filed, 1);
+  reset(); frozen = silent = true; assert.equal(await within(hear('최고야!'), 2000), true); assert.equal(filed, 1); assert.deepEqual(spoken, []);
+});
+test('따라 말하기에서 소리 장치가 안 켜져도 놀이가 멈추지 않는다', async () => {
+  reset(); const r = await record(); state = 'suspended'; r.stop(); assert.notEqual(await within(r.done, 2000), '멈춤');
+});
+test('녹음이 없는 문장의 듣기는 false', async () => { reset(); assert.equal(await hear('없는 문장'), false); });

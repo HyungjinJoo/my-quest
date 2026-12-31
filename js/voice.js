@@ -1,6 +1,6 @@
 // 말하기와 녹음. 소리를 낼 수 없는 기기에서도 멈추지 않고 넘어간다.
 import {trim} from './family.js';
-let turn = 0, files = {}, clips = new Map(), audio = null, finish = null, ctx = null, cutAt = -1000, now = null, started = false, primed = false;
+let turn = 0, files = {}, clips = new Map(), audio = null, finish = null, ctx = null, cutAt = -1000, now = null, started = false, primed = false, stale = false;
 const sounds = new Map(); // 한 번 푼 녹음은 다시 풀지 않는다
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -13,7 +13,16 @@ function session(type) { try { if (navigator.audioSession) navigator.audioSessio
 // 아이패드는 화면을 누른 순간에만 소리를 켤 수 있다. 말소리는 누른 순간 speak 를 바로 불러 켠다
 export function unlock() {
   session('playback');
-  try { ctx ??= new (window.AudioContext || window.webkitAudioContext)(); ctx.resume(); } catch { ctx = null; }
+  try { ctx ??= new (window.AudioContext || window.webkitAudioContext)(); ctx.resume().catch(() => {}); } catch { ctx = null; }
+}
+// 아이패드·아이폰은 마이크를 쓰고 나면 소리 장치가 멈추거나, 켜져 있다면서 소리를 안 내기도 한다. 화면을 누른 순간 새로 만들거나 다시 켠다
+export function wake() {
+  if (!ctx) return;
+  if (stale) {
+    const old = ctx;
+    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); stale = false; setTimeout(() => old.close?.().catch(() => {}), 3000); } catch { ctx = old; } // 쓰던 곳이 끝난 뒤 닫는다
+  }
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
 }
 export function hush() {
   turn++; const s = window.speechSynthesis;
@@ -58,15 +67,35 @@ async function soundOf(t) {
 async function playSound({buf, start, length, gain}, mine) {
   if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), wait(400)]);
   if (mine !== turn) return true;
-  if (ctx.state !== 'running') return false;
+  if (ctx.state !== 'running') { stale = true; return false; }
+  const from = ctx, at = from.currentTime; let dead = false;
   await new Promise(done => {
     const src = audio = ctx.createBufferSource(), g = ctx.createGain();
-    const end = () => { clearTimeout(timer); if (finish === end) finish = null; done(); };
+    const end = () => { clearTimeout(timer); clearTimeout(look); if (finish === end) finish = null; done(); };
     const timer = setTimeout(end, length * 1000 + 800); // 끝났다는 신호가 안 와도 넘어간다
+    // 켜져 있다면서 시계가 멈춰 있으면 소리가 안 나는 것이다
+    const look = setTimeout(() => { if (from.currentTime !== at) return; dead = stale = true; try { src.stop(); } catch { /* 이미 끝난 소리 */ } end(); }, 600);
     finish = end; src.onended = end; src.buffer = buf; g.gain.value = gain;
     src.connect(g).connect(ctx.destination); src.start(0, start, length);
   });
-  return true;
+  return !dead;
+}
+// 위 방법으로 소리가 안 나면 브라우저의 재생기로 들려준다
+async function playFile({type, data}, mine) {
+  const url = URL.createObjectURL(new Blob([data], {type})), el = new Audio(url);
+  try {
+    if (await Promise.race([el.play().then(() => true), wait(1500)]) !== true) return false;
+    if (mine !== turn) return true;
+    await new Promise(done => { const end = () => { clearTimeout(timer); if (finish === end) finish = null; done(); }, timer = setTimeout(end, 12000); audio = {stop() { el.pause(); }}; finish = end; el.onended = el.onerror = end; });
+    return true;
+  } catch { return false; } finally { el.pause(); URL.revokeObjectURL(url); }
+}
+const playClip = async (sound, clip, mine) => await playSound(sound, mine) || mine !== turn || await playFile(clip, mine);
+// 부모 화면의 듣기: 녹음한 목소리만 들려준다. 기계 음성으로 바꾸지 않고, 들려주지 못하면 false
+export async function hear(t) {
+  hush(); const mine = turn, clip = clips.get(t); if (!ctx || !clip) return false;
+  const sound = await soundOf(t);
+  return mine !== turn || (sound ? playClip(sound, clip, mine) : playFile(clip, mine));
 }
 // 첫마디가 녹음이면 기계 음성은 누른 순간을 놓친다. 뒤에 나올 기계 음성이 막히지 않도록 소리 없는 말을 먼저 넣어 둔다
 function prime() {
@@ -114,7 +143,7 @@ export const canRecord = () => !!(ctx && navigator.mediaDevices?.getUserMedia &&
 export async function capture(maxMs, options) {
   session('play-and-record');
   const stream = await navigator.mediaDevices.getUserMedia({audio: true}).catch(e => { session('playback'); throw e; });
-  const close = () => { stream.getTracks().forEach(t => t.stop()); session('playback'); };
+  const close = () => { stream.getTracks().forEach(t => t.stop()); session('playback'); stale = true; };
   try {
     const rec = new MediaRecorder(stream, options), chunks = [], stop = () => { if (rec.state !== 'inactive') rec.stop(); };
     rec.ondataavailable = e => chunks.push(e.data);
@@ -126,11 +155,10 @@ export async function capture(maxMs, options) {
 }
 // 아이의 따라 말하기: {stop, done}. done 은 자기 목소리를 다 들려준 뒤 끝난다. 이 녹음은 저장하지 않는다
 export async function record(maxMs = 5000) {
-  const {stop, clip} = await capture(maxMs);
+  const mine = turn, {stop, clip} = await capture(maxMs);
   const done = (async () => {
-    const buf = await decode((await clip).data);
-    await ctx.resume(); audio = ctx.createBufferSource(); audio.buffer = buf; audio.connect(ctx.destination);
-    await new Promise(r => { audio.onended = r; audio.start(); setTimeout(r, buf.duration * 1000 + 800); });
+    const own = await clip, buf = await decode(own.data);
+    await playClip({buf, start: 0, length: buf.duration, gain: 1}, own, mine); // 소리를 못 내도 놀이는 이어진다
   })();
   return {stop, done};
 }

@@ -20,7 +20,7 @@ async function send(text, name) {
 /* ---------- 가족 목소리 ---------- */
 let mic = null; // 지금 녹음 중이면 {t, stop}
 function familyCard(card, nameOf) {
-  let clips = new Map(), busy = false, open = false, sure = false;
+  let clips = new Map(), busy = false, open = false, sure = false, playing = null; // playing: 듣고 있는 문장 {t}
   const gone = () => !card.isConnected || card.closest('[hidden]');
   const list = () => phrases(nameOf()), $ = s => card.querySelector(s), msg = t => { const m = $('#f-msg'); if (m) m.textContent = t; };
   const use = async () => { clips = await loadClips(); voice.setClips(clips); };
@@ -32,7 +32,7 @@ function familyCard(card, nameOf) {
     <p class="goal"><b>${all.length}문장 중 ${done}문장 녹음했어요</b></p><div class="bar"><i style="width:${done / all.length * 100}%"></i></div>
     ${able ? '' : '<p>이 화면에서는 녹음할 수 없어요. 사파리나 크롬으로 열어 주세요.</p>'}
     <details ${open ? 'open' : ''}><summary class="small">문장 보고 녹음하기</summary><ol class="lines">${all.map((t, i) => { const has = clips.has(t), on = mic?.t === t;
-      return `<li class="${has ? 'has' : ''}"><span>${esc(t)}</span><span class="row"><button class="small ${on ? 'danger' : ''}" data-do="rec" data-i="${i}" aria-label="${esc(t)} ${on ? '멈추기' : has ? '다시 녹음' : '녹음'}" ${!able || busy || mic && !on ? 'disabled' : ''}>${on ? '■ 멈추기' : has ? '다시 녹음' : '● 녹음'}</button>${has && !on ? `<button class="small" data-do="play" data-i="${i}" aria-label="${esc(t)} 듣기" ${busy || mic ? 'disabled' : ''}>듣기</button><button class="small" data-do="del" data-i="${i}" aria-label="${esc(t)} 지우기" ${busy || mic ? 'disabled' : ''}>지우기</button>` : ''}</span>${t === at ? status : ''}</li>`; }).join('')}</ol></details>
+      return `<li class="${has ? 'has' : ''}"><span>${esc(t)}</span><span class="row"><button class="small ${on ? 'danger' : ''}" data-do="rec" data-i="${i}" aria-label="${esc(t)} ${on ? '멈추기' : has ? '다시 녹음' : '녹음'}" ${!able || busy || mic && !on ? 'disabled' : ''}>${on ? '■ 멈추기' : has ? '다시 녹음' : '● 녹음'}</button>${has && !on ? `<button class="small" data-do="play" data-i="${i}" aria-label="${esc(t)} 듣기" ${busy || mic ? 'disabled' : ''}>${playing?.t === t ? '♪ 듣는 중' : '듣기'}</button><button class="small" data-do="del" data-i="${i}" aria-label="${esc(t)} 지우기" ${busy || mic ? 'disabled' : ''}>지우기</button>` : ''}</span>${t === at ? status : ''}</li>`; }).join('')}</ol></details>
     ${at ? '' : status}
     <p class="note">앱을 지우면 목소리도 사라져요. 녹음한 뒤 내보내 보관해 두세요. 파일에는 아이 이름과 목소리가 들어 있으니 공개된 곳에 올리지 마세요.</p>
     <div class="row"><button class="small" id="f-out" ${clips.size ? '' : 'disabled'}>목소리 내보내기</button><label class="small file" for="f-in">목소리 가져오기<input id="f-in" type="file" accept="application/json,.json"></label><button class="small danger" id="f-del" ${clips.size ? '' : 'disabled'}>목소리 모두 지우기</button></div>`;
@@ -53,10 +53,16 @@ function familyCard(card, nameOf) {
       try { await removeAll(); await use(); draw('목소리를 모두 지웠어요.'); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); }
     };
   }
+  // 누른 것이 보이게 바로 표시하고, 소리가 안 나면 알려 준다
+  async function play(t, first = '', fail = '소리가 나지 않았어요. 듣기를 한 번 더 눌러 주세요.') {
+    const mine = playing = {t}, heard = voice.hear(t); draw(`${first}들려주고 있어요…`, t); // 소리는 누른 순간 먼저 켠다
+    const ok = await heard; if (playing !== mine) return;
+    playing = null; if (!gone()) draw(ok ? first.trim() : first + fail, t);
+  }
   async function rec(t) {
     if (mic) return mic.stop();
     if (busy) return;
-    busy = true; voice.hush(); draw('마이크를 켜고 있어요…', t); let shot;
+    busy = true; playing = null; voice.hush(); draw('마이크를 켜고 있어요…', t); let shot;
     try { shot = await voice.capture(10000, {audioBitsPerSecond: 64000}); } catch { busy = false; return draw('마이크를 켜지 못했어요. 기기 설정에서 이 앱(사파리)의 마이크를 허용해 주세요.', t); }
     if (gone()) { shot.stop(); busy = false; return; } // 마이크를 켜는 사이에 화면을 나갔다
     const mine = mic = {t, stop: shot.stop}, done = () => { if (mic === mine) mic = null; }; busy = false; draw('지금 말해 주세요. 다 말하면 멈추기를 누르세요.', t);
@@ -67,13 +73,13 @@ function familyCard(card, nameOf) {
       else { await saveClips([[t, clip]]); await use(); note = '저장했어요.'; }
     } catch { note = '저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.'; }
     done(); busy = false; if (gone()) return;
-    draw(note, t); if (note === '저장했어요.') voice.speak(t);
+    if (note === '저장했어요.') play(t, '저장했어요. ', '듣기를 누르면 들을 수 있어요.'); else draw(note, t);
   }
   card.onclick = async e => {
     const b = e.target.closest('[data-do]'); if (!b) return; const t = list()[b.dataset.i];
     if (b.dataset.do === 'rec') rec(t);
-    else if (b.dataset.do === 'play') voice.speak(t);
-    else { voice.hush(); try { await removeClip(t); await use(); draw('지웠어요. 이 문장은 다시 기계 음성으로 들려요.', t); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); } }
+    else if (b.dataset.do === 'play') play(t);
+    else { playing = null; voice.hush(); try { await removeClip(t); await use(); draw('지웠어요. 이 문장은 다시 기계 음성으로 들려요.', t); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); } }
   };
   draw(); use().then(() => draw()).catch(() => msg('이 기기에서는 목소리를 저장할 수 없어요.'));
   return draw;

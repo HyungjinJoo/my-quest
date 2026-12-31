@@ -280,6 +280,7 @@ holdFor($('grown'), () => show('parent'));
 $('grown').onclick = () => { if (screen === 'town') say('부모님은 3초 동안 꾹 눌러 주세요!'); };
 holdFor($('did'), () => { if (screen !== 'home') return; state.home[R.homeNext(state)] = R.dayKey(); save(state); show('lit'); });
 $('did').onclick = () => { if (screen === 'home') say('다 했으면 부모님이 꾹 눌러 주세요!'); };
+document.addEventListener('click', voice.wake, true); // 누른 순간에만 소리를 다시 켤 수 있다
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.hush(); clearTimeout(idle); } else if (screen === 'town') show('town'); sync(); });
 addEventListener('online', () => sync());
