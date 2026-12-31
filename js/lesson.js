@@ -121,10 +121,11 @@ export function question(data, id, {choices = 3, rng, week = 1, mode, name = ''}
       return {...q, type: 'pick', show: data.english[word][1], answer: data.english[mate][1], options: list.map(k => data.english[k][1]), say: [en(word), '이 낱말과 끝소리가 닮은 것은 무엇일까?', ...list.map(k => en(k))], tell: [en(`${word}, ${mate}`)]};
     }
     const [word, pic] = of(key);
-    if (mode === 'trace') return {...q, type: 'trace', glyph: key, pic, say: [en(key), en(word), '손가락으로 따라 써 봐.']};
+    // 낱말이 있는 문제는 글자 이름을 앞에 붙이지 않고 낱말만 읽는다. 글자 이름은 소리를 듣고 글자를 찾는 문제에서 들려준다
+    if (mode === 'trace') return {...q, type: 'trace', glyph: key, pic, say: [en(word), '손가락으로 따라 써 봐.']};
     // 소문자는 짝이 되는 대문자를 보여 주고 찾게도 한다
     if (kind === 'lower' && rng() < .5) return {...q, type: 'pick', show: key.toUpperCase(), answer: key, options: opts(), say: [en(key), '큰 글자의 짝이 되는 작은 글자를 찾아봐.']};
-    if (rng() < .5) return {...q, type: 'pick', show: key, answer: pic, options: opts().map(l => of(l)[1]), say: [en(`${key}, ${word}.`), '그림을 찾아봐.']};
+    if (rng() < .5) return {...q, type: 'pick', show: key, answer: pic, options: opts().map(l => of(l)[1]), say: [en(word), '그림을 찾아봐.']};
     return {...q, type: 'pick', hide: true, answer: key, options: opts(), say: [en(key), '이 소리가 나는 글자를 찾아봐.']};
   }
   // 한글

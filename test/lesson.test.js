@@ -154,3 +154,10 @@ test('오늘 마친 회차를 다시 열면 같은 문제가 나오고 진짜 �
   const r = replayOf(s, 'han'), again = buildSession(data, r.state, 'han', r.feast, 1);
   assert.equal(again.feast, true); assert.equal(learned(r.state, 'han'), 40); assert.ok(again.rooms[0].questions.length);
 });
+test('영어 낱말이 있는 글자 문제는 앞에 아무 말도 붙이지 않고 낱말부터 읽는다', () => {
+  for (const [L, [word, pic]] of Object.entries(data.english).filter(([k]) => /^[A-Z]$/.test(k))) for (const key of [L, L.toLowerCase()]) {
+    assert.deepEqual(question(data, `eng/${key}`, {rng: rngFrom(1), mode: 'trace'}).say, [{t: word, lang: 'en-US'}, '손가락으로 따라 써 봐.']);
+    const asks = Array.from({length: 30}, (_, i) => question(data, `eng/${key}`, {rng: rngFrom(i + 1), week: 8})).filter(q => q.answer === pic);
+    assert.ok(asks.length, key); for (const q of asks) assert.deepEqual(q.say, [{t: word, lang: 'en-US'}, '그림을 찾아봐.']);
+  }
+});
