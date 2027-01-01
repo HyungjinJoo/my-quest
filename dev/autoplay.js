@@ -6,6 +6,7 @@ let offset = 0; const RealDate = Date;
 export function prepare(speed = 10) {
   window.setTimeout = (f, t = 0, ...a) => real(f, t >= 15000 ? t : t / speed, ...a);
   speechSynthesis.speak = u => real(() => u.onend?.(), 4);
+  AudioBufferSourceNode.prototype.start = function () { real(() => this.onended?.(), 4); }; // 소리 파일도 기다리지 않는다
   Element.prototype.setPointerCapture = () => {};
   if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => Promise.reject(new Error('마이크 없음'));
   window.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(RealDate.now() + offset * 864e5); } };

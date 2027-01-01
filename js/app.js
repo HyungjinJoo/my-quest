@@ -306,3 +306,4 @@ try {
 } catch { $('go').textContent = '인터넷을 확인한 뒤 다시 열어 주세요'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 없어도 앱은 돌아간다 */ });
 navigator.storage?.persist?.();
+setTimeout(voice.download, 4000); // 첫 화면이 다 열린 뒤에 받는다

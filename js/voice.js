@@ -1,13 +1,23 @@
 // 말하기와 녹음. 소리를 낼 수 없는 기기에서도 멈추지 않고 넘어간다.
 import {trim} from './family.js';
 let turn = 0, files = {}, clips = new Map(), audio = null, finish = null, ctx = null, cutAt = -1000, now = null, started = false, primed = false, stale = false;
-const sounds = new Map(); // 한 번 푼 녹음은 다시 풀지 않는다
+const sounds = new Map(), loading = new Map(), KEEP = 40; // 한 번 푼 소리는 다시 풀지 않는다. 기기 메모리가 차지 않게 최근 것만 남긴다
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-// data/voice.json 에 {"기역을 찾아봐.": "voice/giyeok.mp3"} 처럼 적으면 그 문장은 녹음 파일로 들려준다
+// data/voice.json 에 {"기역을 찾아봐.": "voice/giyeok.mp3"} 처럼 적힌 문장은 만들어 둔 소리 파일로 들려준다. 없는 문장은 기기 음성이 읽는다 (만드는 법: dev/make_voice.py)
 export async function setup() { try { files = await (await fetch('data/voice.json')).json(); } catch { files = {}; } }
+// 소리 파일을 뒤에서 조금씩 받아 두어 인터넷이 없어도 들리게 한다. 지금 쓰지 않는 예전 파일은 지운다
+export async function download() {
+  try {
+    const box = await caches.open('kids-voice'), full = f => new URL(f, location.href).href, want = new Set(Object.values(files).map(full)), have = new Set((await box.keys()).map(r => r.url));
+    if (!want.size) return;
+    for (const url of have) if (!want.has(url)) await box.delete(url);
+    const left = [...want].filter(url => !have.has(url));
+    await Promise.all([0, 1, 2].map(async () => { for (let url; url = left.shift();) { const r = await fetch(url); if (r.ok) await box.put(url, r); } }));
+  } catch { /* 인터넷이 끊겼으면 다음에 열 때 이어 받는다 */ }
+}
 // 이 기기에 녹음해 둔 가족 목소리: 문장 → {type, data}
-export function setClips(map) { clips = map; sounds.clear(); }
+export function setClips(map) { clips = map; sounds.clear(); loading.clear(); }
 // 아이패드·아이폰의 무음 모드에서도 들리도록 '미디어 재생'으로 알린다. 지원하지 않는 기기에서는 아무 일도 없다
 function session(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* 소리는 기본 방식으로 난다 */ } }
 // 아이패드는 화면을 누른 순간에만 소리를 켤 수 있다. 말소리는 누른 순간 speak 를 바로 불러 켠다
@@ -55,11 +65,15 @@ function utter(text, lang, slow) {
 
 const decode = data => ctx.decodeAudioData(data.slice(0)); // 풀면서 원본이 비워지므로 복사본을 넘긴다
 // 녹음을 풀어서 앞뒤 빈 소리를 뺀 구간과 함께 돌려준다. 들려줄 수 없으면 null
-async function soundOf(t) {
-  if (sounds.has(t)) return sounds.get(t);
+function soundOf(t) {
+  if (sounds.has(t)) { const s = sounds.get(t); sounds.delete(t); sounds.set(t, s); return s; }
+  if (!loading.has(t)) { const p = open(t).finally(() => { if (loading.get(t) === p) loading.delete(t); }); loading.set(t, p); }
+  return loading.get(t);
+}
+async function open(t) {
   try {
     const from = clips, buf = await decode(clips.get(t)?.data ?? await (await fetch(files[t])).arrayBuffer()), cut = trim(buf.getChannelData(0), buf.sampleRate), sound = cut && {buf, ...cut};
-    if (from === clips) sounds.set(t, sound);
+    if (from === clips) { sounds.set(t, sound); if (sounds.size > KEEP) sounds.delete(sounds.keys().next().value); }
     return sound;
   } catch { return null; }
 }
@@ -108,12 +122,14 @@ export async function speak(parts) {
   hush(); const mine = turn;
   // cancel 직후의 speak 는 사파리가 무시하는 일이 있어 잠깐 쉰다. 끊은 말이 없으면 누른 순간 바로 말해야 소리가 허용된다
   if (performance.now() - cutAt < 70) await wait(70);
+  const recorded = t => ctx && (clips.has(t) || files[t]), text = p => p.t ?? p;
+  for (const p of [parts].flat()) if (recorded(text(p))) soundOf(text(p)); // 말 사이가 뜨지 않게 뒤에 할 말까지 미리 푼다
   for (const p of [parts].flat()) {
     if (mine !== turn) return false;
     const {t, lang = 'ko-KR', slow} = typeof p === 'string' ? {t: p} : p;
-    if (ctx && (clips.has(t) || files[t])) {
+    if (recorded(t)) {
       prime();
-      const sound = await soundOf(t); if (mine !== turn) return false;
+      const sound = await Promise.race([soundOf(t), wait(2000)]); if (mine !== turn) return false; // 인터넷이 느려 늦으면 기기 음성으로 읽는다
       if (sound && await playSound(sound, mine)) continue;
     }
     if ('speechSynthesis' in window) await utter(t, lang, slow); // 녹음이 없거나 들려줄 수 없으면 기계 음성으로 읽는다

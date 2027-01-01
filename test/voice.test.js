@@ -65,3 +65,19 @@ test('움직이는 소리: 소리 장치가 켜져 있을 때만 내고, 멈춰 
   tones.length = 0; state = 'suspended'; effect('pick'); assert.equal(tones.length, 0);
   Ctx.prototype.createGain = gain; reset();
 });
+
+test('만들어 둔 소리 파일: 있는 문장은 파일로, 파일을 못 받으면 기기 음성으로, 가족 녹음이 있으면 그것 먼저', async () => {
+  const got = []; let online = true;
+  globalThis.fetch = async f => { got.push(f); if (f === 'data/voice.json') return {json: async () => ({'가.': 'voice/a.mp3', '나.': 'voice/b.mp3', '최고야!': 'voice/c.mp3'})}; if (!online) throw new Error('인터넷 없음'); return {arrayBuffer: async () => new ArrayBuffer(8)}; };
+  const {setup} = await import('../js/voice.js'); await setup(); reset();
+  assert.equal(await speak([{t: '가.', slow: true}, {t: '가.', slow: true}, '나.', '다.']), true); assert.equal(played.length, 3); assert.deepEqual(spoken, ['다.']);
+  assert.deepEqual(got.slice(1), ['voice/a.mp3', 'voice/b.mp3']); // 같은 소리는 한 번만 받는다
+  reset(); got.length = 0; await speak('최고야!'); assert.equal(played.length, 1); assert.deepEqual(got, []);
+  reset(); online = false; await speak('나.'); assert.deepEqual(spoken, ['나.']);
+  delete globalThis.fetch; await setup(); reset();
+});
+test('소리 파일 목록에 적힌 파일이 모두 있고, 남는 파일이 없다', async () => {
+  const {readdirSync, readFileSync, existsSync} = await import('node:fs'), root = new URL('../', import.meta.url), list = JSON.parse(readFileSync(new URL('data/voice.json', root)));
+  const files = existsSync(new URL('voice', root)) ? readdirSync(new URL('voice', root)).map(f => `voice/${f}`) : [];
+  assert.deepEqual([...new Set(Object.values(list))].sort(), files.sort());
+});
