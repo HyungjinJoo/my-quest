@@ -70,7 +70,7 @@ test('만들어 둔 소리 파일: 있는 문장은 파일로, 파일을 못 받
   const got = []; let online = true;
   globalThis.fetch = async f => { got.push(f); if (f === 'data/voice.json') return {json: async () => ({'가.': 'voice/a.mp3', '나.': 'voice/b.mp3', '최고야!': 'voice/c.mp3'})}; if (!online) throw new Error('인터넷 없음'); return {arrayBuffer: async () => new ArrayBuffer(8)}; };
   const {setup} = await import('../js/voice.js'); await setup(); reset();
-  assert.equal(await speak([{t: '가.', slow: true}, {t: '가.', slow: true}, '나.', '다.']), true); assert.equal(played.length, 3); assert.deepEqual(spoken, ['다.']);
+  assert.equal(await speak([{t: '가.', slow: true}, {t: '가.', slow: true}, '나.']), true); assert.equal(played.length, 3); assert.deepEqual(spoken, []);
   assert.deepEqual(got.slice(1), ['voice/a.mp3', 'voice/b.mp3']); // 같은 소리는 한 번만 받는다
   reset(); got.length = 0; await speak('최고야!'); assert.equal(played.length, 1); assert.deepEqual(got, []);
   reset(); online = false; await speak('나.'); assert.deepEqual(spoken, ['나.']);
@@ -80,4 +80,18 @@ test('소리 파일 목록에 적힌 파일이 모두 있고, 남는 파일이 �
   const {readdirSync, readFileSync, existsSync} = await import('node:fs'), root = new URL('../', import.meta.url), list = JSON.parse(readFileSync(new URL('data/voice.json', root)));
   const files = existsSync(new URL('voice', root)) ? readdirSync(new URL('voice', root)).map(f => `voice/${f}`) : [];
   assert.deepEqual([...new Set(Object.values(list))].sort(), files.sort());
+});
+
+test('한 번 말하는 동안 목소리가 바뀌지 않고, 이어 읽은 소리를 먼저 쓴다', async () => {
+  globalThis.fetch = async () => ({json: async () => ({'가.': 'a', '찾아봐.': 'b', '가. 가. 찾아봐.': 'c', '다시.': 'd', 'apple': 'e'})});
+  const {setup, plan} = await import('../js/voice.js'); await setup(); reset(); setClips(new Map());
+  const slow = {t: '가.', slow: true}, en = {t: 'apple', lang: 'en-US'}, way = p => plan(p).map(x => `${x.by}:${x.t}`);
+  assert.deepEqual(way(['다시.', slow, slow, '찾아봐.']), ['file:다시.', 'file:가. 가. 찾아봐.']);
+  assert.deepEqual(way([en, '찾아봐.']), ['file:apple', 'file:찾아봐.']);
+  assert.deepEqual(way(['민준아!', '다시.', '찾아봐.']), ['tts:민준아! 다시. 찾아봐.']); // 이름이 든 말은 파일이 없다
+  assert.deepEqual(way([en, '없는 말.', '찾아봐.']), ['file:apple', 'tts:없는 말. 찾아봐.']);
+  setClips(new Map([['민준아! 다시.', clip()], ['가.', clip()]]));
+  assert.deepEqual(way(['민준아!', '다시.', '찾아봐.']), ['clip:민준아! 다시.', 'file:찾아봐.']);
+  assert.deepEqual(way([slow, slow, '찾아봐.']), ['clip:가.', 'clip:가.', 'file:찾아봐.']); // 직접 녹음한 마디가 있으면 그것이 먼저다
+  delete globalThis.fetch; await setup(); reset();
 });

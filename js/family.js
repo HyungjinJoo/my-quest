@@ -49,7 +49,7 @@ export function unpack(json) {
   if (raw?.kind !== KIND || raw.v !== 1 || !Array.isArray(raw.clips)) return null;
   const out = new Map();
   for (const c of raw.clips) try {
-    if (typeof c.t !== 'string' || !c.t || c.t.length > 100 || typeof c.type !== 'string' || typeof c.data !== 'string') continue;
+    if (typeof c.t !== 'string' || !c.t || c.t.length > 200 || typeof c.type !== 'string' || typeof c.data !== 'string') continue;
     const data = Uint8Array.from(atob(c.data), x => x.charCodeAt(0)).buffer; if (data.byteLength) out.set(c.t, {type: c.type, data});
   } catch { /* 망가진 항목은 건너뛴다 */ }
   return out;

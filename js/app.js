@@ -194,7 +194,7 @@ function burst() {
 }
 const game = makeGames($('board'), {say, async cheer(q) {
   const mine = visit; burst(); voice.chime(); await pause(300); if (visit !== mine) return; // 딩동 소리가 난 뒤에 칭찬해야 말이 묻히지 않는다
-  await Promise.race([say([PRAISE[praised++ % PRAISE.length], ...(q.tell ?? [])]), pause(6000)]); await pause(250);
+  await Promise.race([say([PRAISE[praised++ % PRAISE.length], ...(q.tell ?? [])]), pause(14000)]); await pause(900); // 칭찬이 끝나고 잠깐 쉬었다가 다음 문제로 간다
 }});
 async function playRoom(i) {
   const warm = i < 0, room = warm ? {key: session.subject, questions: session.warm} : session.rooms[i], mine = (show('room'), visit), left = () => visit !== mine;
@@ -227,7 +227,7 @@ async function playRoom(i) {
     won = !session.again && R.finishSession(state, session.subject, R.dayKey(), session.feast); const g = won && newGear(); if (g) state.wear[g.slot] = g.id;
   }
   save(state);
-  await Promise.race([say(warm ? '고마워! 역시 내 친구야!' : `${me()}, 이제 우리 친구야!`), pause(5000)]); if (left()) return;
+  await Promise.race([say(warm ? '고마워! 역시 내 친구야!' : `${me()}, 이제 우리 친구야!`), pause(9000)]); await pause(500); if (left()) return;
   show(last ? 'clear' : 'map');
 }
 

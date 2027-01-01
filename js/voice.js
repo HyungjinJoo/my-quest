@@ -2,6 +2,8 @@
 import {trim} from './family.js';
 let turn = 0, files = {}, clips = new Map(), audio = null, finish = null, ctx = null, cutAt = -1000, now = null, started = false, primed = false, stale = false;
 const sounds = new Map(), loading = new Map(), KEEP = 40; // 한 번 푼 소리는 다시 풀지 않는다. 기기 메모리가 차지 않게 최근 것만 남긴다
+const MADE = 'audio/mpeg'; // 만들어 둔 목소리의 종류. 기기에서 녹음한 것은 mp4 나 webm 이다
+const REST = 450;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // data/voice.json 에 {"기역을 찾아봐.": "voice/giyeok.mp3"} 처럼 적힌 문장은 만들어 둔 소리 파일로 들려준다. 없는 문장은 기기 음성이 읽는다 (만드는 법: dev/make_voice.py)
@@ -72,7 +74,7 @@ function soundOf(t) {
 }
 async function open(t) {
   try {
-    const from = clips, buf = await decode(clips.get(t)?.data ?? await (await fetch(files[t])).arrayBuffer()), cut = trim(buf.getChannelData(0), buf.sampleRate), sound = cut && {buf, ...cut};
+    const from = clips, buf = await decode(clips.get(t)?.data ?? await (await fetch(files[t])).arrayBuffer()), cut = clips.get(t)?.type !== MADE && clips.has(t) ? trim(buf.getChannelData(0), buf.sampleRate) : {start: 0, length: buf.duration, gain: 1}, sound = cut && {buf, ...cut}; // 만들어 둔 소리는 앞뒤와 크기가 이미 맞춰져 있다
     if (from === clips) { sounds.set(t, sound); if (sounds.size > KEEP) sounds.delete(sounds.keys().next().value); }
     return sound;
   } catch { return null; }
@@ -117,22 +119,44 @@ function prime() {
   try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* 없어도 녹음은 들린다 */ }
 }
 
+// 할 말을 무엇으로 들려줄지 정한다: 가족 목소리(clip), 만들어 둔 소리(file), 기기 음성(tts).
+// 이어지는 마디는 한 번에 읽은 소리가 있으면 그것을 쓴다. 한 번 말하는 동안 만들어 둔 목소리와 기기 음성이 섞이면 어색하므로,
+// 소리 파일이 없는 마디가 하나라도 있으면 가족 목소리가 아닌 한국어는 모두 기기 음성으로 읽는다. 영어는 영어 하나로 따로 본다
+export function plan(parts) {
+  const all = [parts].flat().map(p => typeof p === 'string' ? {t: p} : p).map(({t, lang = 'ko-KR', slow = false}) => ({t, lang, slow})), ko = p => p.lang === 'ko-KR', out = [];
+  const cover = use => { const got = [];
+    for (let i = 0; i < all.length;) {
+      let end = i + 1, hit = null; if (ko(all[i])) while (end < all.length && ko(all[end])) end++;
+      for (let j = end; j > i && !hit; j--) { const run = all.slice(i, j), t = run.map(p => p.t).join(' ');
+        if (ctx && clips.has(t)) hit = {...all[i], t, by: 'clip', n: j - i}; else if (ctx && use && files[t] && !run.some(p => clips.has(p.t))) hit = {...all[i], t, by: 'file', n: j - i}; }
+      hit ??= {...all[i], by: !ko(all[i]) && ctx && files[all[i].t] ? 'file' : 'tts', n: 1}; got.push(hit); i += hit.n;
+    }
+    return got; };
+  let way = cover(true); if (way.some(p => p.by === 'tts' && ko(p))) way = cover(false);
+  // 기기 음성도 마디마다 끊지 않고 이어서 읽는다
+  for (const p of way) { const last = out.at(-1); if (last?.by === 'tts' && p.by === 'tts' && last.lang === p.lang && !last.slow && !p.slow) last.t += ` ${p.t}`; else out.push({...p}); }
+  return out;
+}
+// 말과 말 사이의 쉼. 그 사이에 다른 말이 시작되면 바로 끝난다
+const rest = () => new Promise(done => { const end = () => { clearTimeout(timer); if (finish === end) finish = null; done(); }, timer = setTimeout(end, REST); finish = end; });
 // parts: '한국어 문장' 또는 {t, lang, slow}. slow 는 글자 하나를 또렷하게 들려줄 때 쓴다. 끝까지 말했으면 true, 다른 말에 끊겼으면 false
 export async function speak(parts) {
   hush(); const mine = turn;
   // cancel 직후의 speak 는 사파리가 무시하는 일이 있어 잠깐 쉰다. 끊은 말이 없으면 누른 순간 바로 말해야 소리가 허용된다
   if (performance.now() - cutAt < 70) await wait(70);
-  const recorded = t => ctx && (clips.has(t) || files[t]), text = p => p.t ?? p;
-  for (const p of [parts].flat()) if (recorded(text(p))) soundOf(text(p)); // 말 사이가 뜨지 않게 뒤에 할 말까지 미리 푼다
-  for (const p of [parts].flat()) {
+  if (mine !== turn) return false;
+  const way = plan(parts);
+  way.forEach(p => { if (p.by !== 'tts') soundOf(p.t); }); // 말 사이가 뜨지 않게 뒤에 할 말까지 미리 푼다
+  for (const [i, {t, lang, slow, by}] of way.entries()) {
+    if (i && mine === turn) await rest(); // 한 말이 끝나고 다음 말까지 한숨 쉰다
     if (mine !== turn) return false;
-    const {t, lang = 'ko-KR', slow} = typeof p === 'string' ? {t: p} : p;
-    if (recorded(t)) {
+    if (by !== 'tts') {
       prime();
       const sound = await Promise.race([soundOf(t), wait(2000)]); if (mine !== turn) return false; // 인터넷이 느려 늦으면 기기 음성으로 읽는다
-      if (sound && await playSound(sound, mine)) continue;
+      if (sound && await playSound(sound, mine)) { started = true; continue; }
     }
-    if ('speechSynthesis' in window) await utter(t, lang, slow); // 녹음이 없거나 들려줄 수 없으면 기계 음성으로 읽는다
+    if (mine !== turn) return false;
+    if ('speechSynthesis' in window) await utter(t, lang, slow); // 소리가 없거나 들려줄 수 없으면 기기 음성으로 읽는다
   }
   return mine === turn;
 }

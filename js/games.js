@@ -28,7 +28,7 @@ let holding = null; // 한 번에 하나만 끈다. 다른 손가락이나 손�
 function draggable(el, zones, onDrop, onTap, sound) {
   el.onpointerdown = e => {
     if (el.disabled || holding?.isConnected) return;
-    holding = el; try { el.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ } el.getAnimations().forEach(a => a.finish()); el.classList.add('held');
+    holding = el; try { el.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ } el.getAnimations().forEach(a => a.cancel()); el.classList.add('held');
     const id = e.pointerId, x = e.clientX, y = e.clientY, began = e.timeStamp, home = el.getBoundingClientRect(); let far = 0, px = x, py = y, last = 0, over = null; sound?.('pick');
     // 손가락이나 물건 가운데가 닿은 곳 가운데 가장 가까운 곳
     const aim = (fx, fy) => {
@@ -149,7 +149,7 @@ export function makeGames(board, {say, cheer}) {
         zone.innerHTML = face(c.face); zone.classList.add('set'); fly(zone.firstElementChild); el.classList.add('gone'); el.disabled = true; el.classList.remove('hint'); voice.effect('drop', q.parts.length - left);
         const heard = voice.speak(c.sound); // 옮긴 조각의 소리
         if (--left) return;
-        await Promise.all([pause(350), Promise.race([heard, pause(1800)])]); // 마지막 조각 소리를 다 듣고 합친다
+        await Promise.all([pause(350), Promise.race([heard, pause(3000)])]); // 마지막 조각 소리를 다 듣고 합친다
         if (!el.isConnected || board.closest('[hidden]')) return; // 듣는 사이에 방을 나갔다
         board.querySelector('.merge').innerHTML = `<div class="show pop">${face(q.result)}${q.pic ? face(q.pic) : ''}</div>`;
         done(misses === 0);

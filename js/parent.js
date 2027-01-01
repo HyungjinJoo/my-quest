@@ -47,10 +47,11 @@ function familyCard(card, nameOf) {
     $('#f-out').onclick = async () => msg(await send(pack(clips), `가족목소리-${dayKey()}.json`));
     $('#f-in').onchange = async e => {
       const file = e.target.files[0]; if (!file) return;
-      const got = unpack(await file.text().catch(() => '')); e.target.value = '';
+      const text = await file.text().catch(() => ''), got = unpack(text); e.target.value = '';
       if (!got) return msg('이 앱에서 내보낸 목소리 파일이 아니에요. 지금 목소리는 그대로예요.');
       msg('목소리를 확인하고 있어요…');
-      const good = []; for (const x of got) if (await voice.playable(x[1])) good.push(x);
+      const good = []; const mine = /^\{[^[]*"made": ?true/.test(text); // 만들어 드린 목소리는 직접 녹음한 문장을 덮어쓰지 않는다
+      for (const x of got) if (mine && clips.has(x[0]) && clips.get(x[0]).type !== x[1].type) got.delete(x[0]); else if (await voice.playable(x[1])) good.push(x);
       try { await saveClips(good); await use(); } catch { return msg('목소리를 저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.'); }
       draw(`${good.length}문장을 가져왔어요.${got.size > good.length ? ` 이 기기에서 들을 수 없는 ${got.size - good.length}문장은 뺐어요.` : ''}`);
     };
