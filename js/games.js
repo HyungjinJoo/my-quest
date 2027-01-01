@@ -10,20 +10,23 @@ const face = v => typeof v === 'object' ? look(v) : `<span class="${!LETTER.test
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const nudge = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
 
-// 끌어 놓기. 손가락을 거의 움직이지 않았으면 누른 것으로 본다. 놓을 곳이 맞지 않으면 제자리로 돌아간다
-function draggable(el, zones, onDrop, onTap) {
+// 끌어 놓기. 손가락을 거의 움직이지 않았으면 누른 것으로 본다. 놓을 곳이 맞지 않으면 제자리로 돌아간다.
+// sound 를 주면(숫자 놀이) 집을 때, 끄는 동안, 제자리로 돌아갈 때 소리가 난다
+const SLIDE = 45, SLIDE_MS = 70; // 이만큼 움직일 때마다 한 번, 아무리 빨라도 이 시간에 한 번
+function draggable(el, zones, onDrop, onTap, sound) {
   el.onpointerdown = e => {
     if (el.disabled || el.dataset.held) return;
     el.dataset.held = 1; el.setPointerCapture(e.pointerId); el.classList.add('held');
-    const x = e.clientX, y = e.clientY; let far = 0;
-    el.onpointermove = m => { const dx = m.clientX - x, dy = m.clientY - y; far = Math.max(far, Math.hypot(dx, dy)); el.style.translate = `${dx}px ${dy}px`; };
+    const x = e.clientX, y = e.clientY; let far = 0, px = x, py = y, last = 0; sound?.('pick');
+    el.onpointermove = m => { const dx = m.clientX - x, dy = m.clientY - y; far = Math.max(far, Math.hypot(dx, dy)); el.style.translate = `${dx}px ${dy}px`;
+      if (sound && Math.hypot(m.clientX - px, m.clientY - py) >= SLIDE && m.timeStamp - last >= SLIDE_MS) { px = m.clientX; py = m.clientY; last = m.timeStamp; sound('slide', px / innerWidth); } };
     const end = u => {
       el.onpointermove = el.onpointerup = el.onpointercancel = null; delete el.dataset.held; el.classList.remove('held');
       const r = el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2; el.style.translate = '';
       if (u.type === 'pointercancel') return;
       if (far < 10) return onTap?.(el);
       const zone = zones().find(z => { const b = z.getBoundingClientRect(), pad = 24; return cx > b.left - pad && cx < b.right + pad && cy > b.top - pad && cy < b.bottom + pad; });
-      if (zone) onDrop(el, zone);
+      if (zone) onDrop(el, zone); else sound?.('back');
     };
     el.onpointerup = el.onpointercancel = end;
   };
@@ -110,8 +113,8 @@ export function makeGames(board, {say, cheer}) {
     count: q => new Promise(done => {
       board.innerHTML = `<div class="pile ${q.n > 7 ? 'many' : ''}">${`<button class="thing">${face(q.thing)}</button>`.repeat(q.n > 10 ? q.n + 2 : Math.min(10, q.n + 3))}</div><div class="basket" aria-label="바구니"></div><button class="ok" aria-label="다 담았어요">✓</button>`;
       start(q);
-      const pile = board.querySelector('.pile'), basket = board.querySelector('.basket'), move = el => { (el.parentElement === pile ? basket : pile).append(el); voice.chime([420 + basket.children.length % 12 * 45]); };
-      pile.querySelectorAll('.thing').forEach(el => draggable(el, () => [basket, pile], (t, zone) => { if (t.parentElement !== zone) move(t); }, move));
+      const pile = board.querySelector('.pile'), basket = board.querySelector('.basket'), move = el => { const into = el.parentElement === pile; (into ? basket : pile).append(el); if (into) voice.effect('drop', basket.children.length - 1); else voice.effect('back'); };
+      pile.querySelectorAll('.thing').forEach(el => draggable(el, () => [basket, pile], (t, zone) => { if (t.parentElement !== zone) move(t); else voice.effect('back'); }, move, voice.effect));
       board.querySelector('.ok').onclick = e => { if (basket.children.length === q.n) { e.target.disabled = true; done(misses === 0); } else { nudge(basket, 'no'); miss(q, () => []); } };
     }),
 
@@ -123,8 +126,8 @@ export function makeGames(board, {say, cheer}) {
       start(q);
       await new Promise(moved => {
         let left = q.b;
-        const move = el => { if (!left || el.parentElement !== from) return; to.append(el); el.classList.add('moved'); voice.chime([440 + (q.b - left) * 60]); if (--left) return; board.querySelectorAll('.thing').forEach(t => { t.disabled = true; }); moved(); };
-        from.querySelectorAll('.thing').forEach(el => draggable(el, () => [to], move, move));
+        const move = el => { if (!left || el.parentElement !== from) return; to.append(el); el.classList.add('moved'); voice.effect('drop', q.b - left); if (--left) return; voice.effect('full'); board.querySelectorAll('.thing').forEach(t => { t.disabled = true; }); moved(); };
+        from.querySelectorAll('.thing').forEach(el => draggable(el, () => [to], move, move, voice.effect));
       });
       if (plus) side.classList.add('empty');
       say(q.ask);
@@ -141,10 +144,12 @@ export function makeGames(board, {say, cheer}) {
       const put = (el, bin) => {
         const c = q.cards[el.dataset.i]; chosen?.classList.remove('chosen'); chosen = null;
         if (c.bin !== +bin.dataset.i) { nudge(el, 'no'); return miss(q, () => [bins[c.bin]]); }
-        bins.forEach(b => b.classList.remove('hint')); bin.querySelector('.in').insertAdjacentHTML('beforeend', face(c.face)); el.classList.add('gone'); el.disabled = true; voice.chime([520]);
-        if (!--left) done(misses === 0);
+        bins.forEach(b => b.classList.remove('hint')); bin.querySelector('.in').insertAdjacentHTML('beforeend', face(c.face)); el.classList.add('gone'); el.disabled = true;
+        const same = bin.querySelector('.in').children.length; voice.effect('drop', same - 1);
+        if (!--left) return done(misses === 0);
+        if (same === q.cards.filter(o => o.bin === c.bin).length) voice.effect('full'); // 같은 것끼리 다 모였다
       };
-      cards.forEach(el => draggable(el, () => bins, put, () => { chosen?.classList.remove('chosen'); chosen = el; el.classList.add('chosen'); say(['어느 상자에 넣을까?']); }));
+      cards.forEach(el => draggable(el, () => bins, put, () => { chosen?.classList.remove('chosen'); chosen = el; el.classList.add('chosen'); say(['어느 상자에 넣을까?']); }, voice.effect));
       bins.forEach(b => { b.onclick = () => chosen && put(chosen, b); });
     }),
 
@@ -155,10 +160,10 @@ export function makeGames(board, {say, cheer}) {
       const put = el => {
         const c = q.cards[el.dataset.i];
         if (c !== q.answer[step]) { nudge(el, 'no'); return miss(q, () => [cards[q.cards.indexOf(q.answer[step])]]); }
-        blanks[step].innerHTML = face(c); blanks[step].classList.add('set'); el.classList.add('gone'); el.classList.remove('hint'); el.disabled = true; voice.chime([440 + step * 110]);
+        blanks[step].innerHTML = face(c); blanks[step].classList.add('set'); el.classList.add('gone'); el.classList.remove('hint'); el.disabled = true; voice.effect('drop', step);
         if (++step === q.answer.length) done(misses === 0);
       };
-      cards.forEach(el => draggable(el, () => blanks, put, put));
+      cards.forEach(el => draggable(el, () => blanks, put, put, voice.effect));
     }),
 
     // 듣고 따라 말하기. 녹음을 못 하면 말해 보고 넘어간다
