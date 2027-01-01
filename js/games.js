@@ -36,7 +36,7 @@ function draggable(el, zones, onDrop, onTap, sound) {
       for (const z of zones()) { const b = z.getBoundingClientRect(), d = Math.min(...[[fx, fy], [cx, cy]].map(([a, c]) => Math.hypot(Math.max(b.left - a, 0, a - b.right), Math.max(b.top - c, 0, c - b.bottom)))); if (d < near) { near = d; best = z; } }
       return best;
     };
-    const light = z => { if (z === over) return; over?.classList.remove('over'); over = z; over?.classList.add('over'); };
+    const light = z => { if (z === over) return; over?.classList.remove('aim'); over = z; over?.classList.add('aim'); };
     el.onpointermove = m => { if (m.pointerId !== id) return; const dx = m.clientX - x, dy = m.clientY - y; far = Math.max(far, Math.hypot(dx, dy)); el.style.translate = `${dx}px ${dy}px`;
       if (far >= WOBBLE) { const z = aim(m.clientX, m.clientY); light(z?.contains(el) ? null : z); }
       if (sound && Math.hypot(m.clientX - px, m.clientY - py) >= SLIDE && m.timeStamp - last >= SLIDE_MS) { px = m.clientX; py = m.clientY; last = m.timeStamp; sound('slide', px / innerWidth); } };
