@@ -6,8 +6,8 @@ const S = {
   'ㅈ':['20,22 80,22','~50,22 44,54 18,84','48,50 82,84'], 'ㅊ':['40,10 60,10','20,28 80,28','~50,28 44,58 18,86','48,54 82,86'],
   'ㅋ':['22,20 76,20 72,84','24,50 73,50'], 'ㅌ':['22,20 78,20','22,50 76,50','22,20 22,80 80,80'],
   'ㅍ':['18,22 82,22','36,22 36,78','64,22 64,78','14,78 86,78'], 'ㅎ':['40,10 60,10','18,28 82,28','~50,42 30,48 26,64 34,82 50,88 66,82 74,64 70,48 50,42'],
-  J:['~62,12 62,64 54,86 36,88 22,74'], K:['26,12 26,88','74,12 26,54','40,42 76,88'], L:['28,12 28,88 76,88'], M:['18,88 18,12','18,12 50,62 82,12','82,12 82,88'],
-  N:['24,88 24,12','24,12 76,88','76,88 76,12'], O:['~50,12 24,20 14,50 24,80 50,88 76,80 86,50 76,20 50,12'], P:['28,12 28,88','~28,12 64,12 76,32 64,52 28,52'],
+  J:['~62,12 62,64 54,86 36,88 22,74'], K:['26,12 26,88','74,12 26,54','40,42 76,88'], L:['28,12 28,88 76,88'], M:['18,12 18,88','18,12 50,62 82,12','82,12 82,88'],
+  N:['24,12 24,88','24,12 76,88','76,88 76,12'], O:['~50,12 24,20 14,50 24,80 50,88 76,80 86,50 76,20 50,12'], P:['28,12 28,88','~28,12 64,12 76,32 64,52 28,52'],
   Q:['~50,12 24,20 14,50 24,80 50,88 76,80 86,50 76,20 50,12','60,64 86,90'], R:['26,12 26,88','~26,12 62,12 74,31 62,50 26,50','46,50 78,88'],
   'ㅏ':['40,12 40,88','40,50 70,50'], 'ㅗ':['50,25 50,68','12,70 88,70'], 'ㅣ':['50,10 50,90'], 'ㅜ':['12,32 88,32','50,32 50,82'],
   'ㄱ':['22,22 76,22 72,82'], 'ㄴ':['24,18 24,78 80,78'], 'ㄷ':['22,22 78,22','22,22 22,78 80,78'],
@@ -58,13 +58,57 @@ export const strokePaths = ch => of(ch).map(s => {
   return d;
 });
 export const strokeStarts = ch => of(ch).map(s => parse(s)[0]);
-const walk = (p, step = 4) => p.slice(1).flatMap((b, i) => {
-  const a = p[i], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
-  return Array.from({length: n + 1}, (_, k) => [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]);
+
+/* ---------- 따라 쓰기 ---------- */
+const gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const between = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+const STEP = 1; // 획을 이 간격의 점으로 나눈다
+// 화면에 보이는 획(둥글게 만든 곡선까지)을 따라 점을 고르게 놓는다
+export const strokePoints = ch => of(ch).map(s => {
+  const p = parse(s); let line = p;
+  if (s[0] === '~') {
+    line = [p[0]];
+    for (let i = 1; i < p.length - 1; i++) {
+      const a = line.at(-1), c = p[i], b = i === p.length - 2 ? p[i + 1] : between(c, p[i + 1], .5);
+      for (let k = 1; k <= 24; k++) line.push(between(between(a, c, k / 24), between(c, b, k / 24), k / 24));
+    }
+  }
+  const out = [line[0]];
+  for (let i = 1; i < line.length; i++) { const a = line[i - 1], b = line[i], n = gap(a, b); if (!n) continue; for (let d = STEP; d < n; d += STEP) out.push(between(a, b, d / n)); out.push(b); }
+  return out;
 });
-// 획마다 손가락이 지나간 비율. lines 는 [[x,y],...] 의 목록
-export function coverage(ch, lines, reach = /[가-힣]/.test(ch) ? 10 : 15) {
-  const drawn = lines.flatMap(l => l.length > 1 ? walk(l) : l);
-  return of(ch).map(s => { const pts = walk(parse(s)); return pts.filter(p => drawn.some(q => Math.hypot(p[0] - q[0], p[1] - q[1]) <= reach)).length / pts.length; });
+// 획을 쓰는 순서대로 하나씩, 시작점부터 끝점까지 따라가야 글자가 완성된다.
+// 손가락이 길에서 벗어나면 거기서 멈추고, 멈춘 곳으로 돌아오면 이어진다. reach 는 길에서 벗어나도 봐주는 거리(글자 칸이 100)
+export function tracer(ch, reach = /[가-힣]/.test(ch) ? 10 : 13) {
+  const strokes = strokePoints(ch), t = {strokes, at: 0, head: 0, done: false};
+  let last = null, lost = false; // lost: 길에서 벗어났다. 멈춘 곳 가까이 돌아와야 다시 이어진다
+  // 한 점만큼 움직인다. 멈춘 곳 바로 앞쪽에서만 가까운 점을 찾아, 모서리나 고리를 건너뛰지 못하게 한다
+  function touch(p, move) {
+    const s = strokes[t.at], end = s.length - 1, far = Math.min(end, t.head + Math.min(12, Math.max(5, Math.round(end * .3))));
+    let best = t.head, near = gap(p, s[t.head]);
+    for (let i = t.head + 1; i <= far; i++) { const d = gap(p, s[i]); if (d < near) { near = d; best = i; } }
+    if (near > (lost ? reach * .55 : reach)) { lost = true; return 'off'; }
+    lost = false;
+    // 획이 가는 쪽으로 움직인 만큼만 나아간다. 가로질러 마구 칠하는 것은 세지 않는다
+    const a = s[t.head], b = s[Math.min(end, t.head + 6)], len = gap(a, b) || 1, along = (move[0] * (b[0] - a[0]) + move[1] * (b[1] - a[1])) / len;
+    if (along < Math.hypot(...move) * .35) return 'stay';
+    best = Math.min(best, t.head + Math.ceil(along * 2.5));
+    if (best <= t.head) return 'stay';
+    t.head = best;
+    if (end - best > Math.min(8, Math.max(end * .2, Math.min(5, end * .35)))) return 'on';
+    t.head = end; // 끝에 거의 닿았으면 끝까지 채운다
+    if (t.at === strokes.length - 1) t.done = true; else { t.at++; t.head = 0; }
+    return 'stroke';
+  }
+  // 손가락을 댈 때. 대기만 해서는 칠해지지 않는다
+  t.down = p => { last = p; lost = false; return gap(p, strokes[t.at][t.head]) <= reach ? 'stay' : 'off'; };
+  // 빠르게 그어도 빠지는 곳이 없게 사이를 잘게 나눠 본다. 지나온 것 가운데 가장 큰 일을 돌려준다: stroke(획을 마침) > on > stay > off
+  t.move = p => {
+    if (t.done || !last) return 'stay';
+    const n = Math.max(1, Math.ceil(gap(last, p) / 2)), from = last, step = [(p[0] - last[0]) / n, (p[1] - last[1]) / n], rank = ['off', 'stay', 'on', 'stroke']; let most = 'off'; last = p;
+    for (let k = 1; k <= n && !t.done; k++) { const r = touch(between(from, p, k / n), step); if (rank.indexOf(r) > rank.indexOf(most)) most = r; }
+    return most;
+  };
+  t.up = () => { last = null; };
+  return t;
 }
-export const tracedEnough = (ch, lines) => coverage(ch, lines).every(c => c >= .7);

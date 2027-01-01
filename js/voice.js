@@ -121,29 +121,51 @@ export async function speak(parts) {
   return mine === turn;
 }
 
+/* ---------- 효과음. 나무 실로폰처럼 둥글게 울린다. 파일을 받지 않고 그때그때 만든다 ---------- */
+// 모든 효과음이 지나가는 길: 겹쳐도 찢어지지 않게 누르고, 작은 방처럼 살짝 울리게 한다. 소리 장치마다 하나씩 만든다
+const buses = new WeakMap();
+function bus() {
+  if (buses.has(ctx)) return buses.get(ctx);
+  let into = ctx.destination;
+  try {
+    const gain = ctx.createGain(), press = ctx.createDynamicsCompressor(), room = ctx.createConvolver(), wet = ctx.createGain();
+    const n = Math.floor(ctx.sampleRate * .35), echo = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (const c of [0, 1]) { const d = echo.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 3; }
+    room.buffer = echo; wet.gain.value = .16; press.threshold.value = -14; press.ratio.value = 4;
+    gain.connect(press); gain.connect(room).connect(wet).connect(press); press.connect(ctx.destination); into = gain;
+  } catch { /* 울림이 없어도 소리는 난다 */ }
+  buses.set(ctx, into); return into;
+}
+function tone(from, to, long, loud, late = 0) {
+  const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + late; o.type = 'sine';
+  o.frequency.setValueAtTime(from, t); if (to !== from) o.frequency.exponentialRampToValueAtTime(to, t + long);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + .006); g.gain.exponentialRampToValueAtTime(.0001, t + long); o.connect(g).connect(bus()); o.start(t); o.stop(t + long + .02);
+}
+// 실로폰 한 음: 몸통 소리에, 채가 닿는 높고 짧은 소리를 얹는다
+function bell(f, loud, late = 0, long = .5) { tone(f, f, long, loud, late); tone(f * 4, f * 4, long * .3, loud * .28, late); tone(f * 9.2, f * 9.2, .04, loud * .1, late); }
 // 맞혔을 때 나는 짧은 소리
-export function chime(notes = [660, 880]) {
+export function chime(notes = [784, 1047]) {
   if (!ctx) return;
   if (ctx.state !== 'running') ctx.resume(); // 다른 앱에 다녀오면 멈춰 있다
-  notes.forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + i * .11; o.type = 'triangle'; o.frequency.value = f;
-    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.18, t + .02); g.gain.exponentialRampToValueAtTime(.0001, t + .35); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + .4); });
+  notes.forEach((f, i) => bell(f, .22, i * .1, i === notes.length - 1 ? .8 : .45));
 }
 
-// 물건을 움직일 때 나는 소리: [처음 높이, 끝 높이, 길이(초), 크기, 늦게 시작(초)]. 말소리를 가리지 않게 작고 짧다
+// 물건을 움직일 때 나는 소리. 말소리를 가리지 않게 작고 짧다
 const STEPS = [392, 440, 523, 587, 659, 784, 880]; // 어디로 끌어도 서로 어울리는 음
 const MOVES = {
-  pick: () => [[320, 640, .09, .14, 0]], // 집을 때 뽁
-  slide: at => { const f = STEPS[Math.max(0, Math.min(STEPS.length - 1, Math.floor(at * STEPS.length)))]; return [[f, f, .07, .05, 0]]; }, // 끄는 동안 또로록. 오른쪽으로 갈수록 높다
-  drop: n => { const f = STEPS[n % STEPS.length]; return [[200, 110, .1, .2, 0], [f, f, .28, .14, .05]]; }, // 모일 때 통. 하나씩 늘 때마다 높아진다
-  full: () => [523, 659, 784].map((f, i) => [f, f, .25, .12, .22 + i * .09]), // 다 모였을 때 또로롱
-  back: () => [[420, 210, .16, .1, 0]] // 제자리로 돌아갈 때 뿅
+  tap: () => tone(520, 700, .06, .09), // 단추를 누를 때 톡
+  pick: () => tone(320, 640, .09, .14), // 집을 때 뽁
+  slide: at => { const f = STEPS[Math.max(0, Math.min(STEPS.length - 1, Math.floor(at * STEPS.length)))]; tone(f, f, .07, .05); }, // 끄는 동안 또로록. 오른쪽으로 갈수록 높다
+  drop: n => { tone(200, 110, .1, .2); bell(STEPS[n % STEPS.length], .17, .04); }, // 모일 때 통. 하나씩 늘 때마다 높아진다
+  stroke: n => bell(STEPS[n % STEPS.length], .2, 0, .4), // 한 획을 다 썼을 때. 획마다 높아진다
+  full: () => [523, 659, 784].forEach((f, i) => bell(f, .14, .22 + i * .09)), // 다 모였을 때 또로롱
+  back: () => tone(420, 210, .16, .1), // 제자리로 돌아갈 때 뿅
+  no: () => { tone(330, 300, .13, .13); tone(262, 235, .2, .13, .13); } // 틀렸을 때 낮고 부드럽게 두둥. 혼내는 소리로 들리지 않게 작다
 };
 export function effect(name, value = 0) {
   if (!ctx) return;
   if (ctx.state !== 'running') { ctx.resume().catch(() => {}); return; } // 멈춘 동안 쌓였다가 한꺼번에 나지 않게 이번 소리는 건너뛴다
-  MOVES[name](value).forEach(([from, to, long, loud, late]) => { const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + late; o.type = 'sine';
-    o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + long);
-    g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(loud, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + long); o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + long + .02); });
+  MOVES[name](value);
 }
 
 // 부모 화면의 소리 확인: 짧은 소리와 말소리를 내고, 기기가 말소리를 시작했는지 알려 준다

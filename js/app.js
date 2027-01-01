@@ -185,8 +185,16 @@ $('rooms').onclick = async e => {
 /* ---------- 놀이 ---------- */
 const PRAISE = ['딩동댕!', '우아, 맞았어!', '정말 잘했어!', '최고야!', '바로 그거야!'];
 let praised = 0;
+// 맞힌 자리에서 별이 터진다
+function burst() {
+  const at = $('board').querySelector('.opt.right, .trace, .show.pop, .basket') ?? $('board'), r = at.getBoundingClientRect(), box = document.createElement('div');
+  box.className = 'burst'; box.style.left = `${r.x + r.width / 2}px`; box.style.top = `${r.y + r.height / 2}px`;
+  box.innerHTML = Array.from({length: 10}, (_, i) => `<i style="--a:${i * 36}deg;--d:${i % 2 ? 1 : .7}"></i>`).join('');
+  document.body.append(box); setTimeout(() => box.remove(), 800);
+}
 const game = makeGames($('board'), {say, async cheer(q) {
-  voice.chime(); await Promise.race([say([PRAISE[praised++ % PRAISE.length], ...(q.tell ?? [])]), pause(6000)]); await pause(250);
+  const mine = visit; burst(); voice.chime(); await pause(300); if (visit !== mine) return; // 딩동 소리가 난 뒤에 칭찬해야 말이 묻히지 않는다
+  await Promise.race([say([PRAISE[praised++ % PRAISE.length], ...(q.tell ?? [])]), pause(6000)]); await pause(250);
 }});
 async function playRoom(i) {
   const warm = i < 0, room = warm ? {key: session.subject, questions: session.warm} : session.rooms[i], mine = (show('room'), visit), left = () => visit !== mine;
@@ -277,6 +285,9 @@ $('steer').onclick = () => { screen = 'steer'; voice.hush(); stepView($('drawer'
 $('drawer').oncancel = e => { e.preventDefault(); show('town'); };
 $('drawer').onclick = e => { if (e.target === $('drawer') && e.clientX < $('drawer').getBoundingClientRect().left) show('town'); }; // 창 바깥을 누르면 닫는다
 holdFor($('did'), () => { if (screen !== 'home') return; state.home[R.homeNext(state)] = R.dayKey(); save(state); show('lit'); }, () => { if (screen === 'home') say('다 했으면 부모님이 꾹 눌러 주세요!'); });
+// 단추를 누르는 순간 톡 소리를 낸다. 끌어 옮기는 물건은 저마다 소리가 있어서 뺀다
+document.addEventListener('pointerdown', e => { const b = e.target.closest?.('main button, main .step'); if (b && !b.disabled && !b.onpointerdown && !b.closest('#parent, #help')) voice.effect('tap'); }, true);
+document.addEventListener('touchstart', () => {}, {passive: true}); // 아이패드는 이것이 있어야 누르는 동안 단추 모양이 바뀐다
 document.addEventListener('click', voice.wake, true); // 누른 순간에만 소리를 다시 켤 수 있다
 document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) { voice.hush(); clearTimeout(idle); } else if (screen === 'town') show('town'); sync(); });

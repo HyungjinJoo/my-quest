@@ -1,6 +1,6 @@
 // 놀이 화면. play(q) 는 문제를 다 풀면 첫 시도에 맞혔는지(true/false)를, 점수가 없는 놀이면 null 을 돌려준다.
 import {look} from './art.js';
-import {strokePaths, strokeStarts, tracedEnough} from './strokes.js';
+import {strokePaths, tracer} from './strokes.js';
 import * as voice from './voice.js';
 
 const LETTER = /[A-Za-zㄱ-힣]|\d(?!\uFE0F?\u20E3)/, pics = v => v.match(/\p{Extended_Pictographic}\uFE0F?(\u200D\p{Extended_Pictographic}\uFE0F?)*/gu)?.length ?? 1;
@@ -10,28 +10,51 @@ const face = v => typeof v === 'object' ? look(v) : `<span class="${!LETTER.test
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const nudge = (el, cls) => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
 
+// 놓은 자리에서 새 자리로 부드럽게 날아간다. spot 은 마지막으로 놓거나 누른 물건이 있던 자리
+let spot = null;
+const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+function fly(el, from = spot) {
+  if (!el || !from || calm()) return;
+  const to = el.getBoundingClientRect(), dx = from.x + from.width / 2 - to.x - to.width / 2, dy = from.y + from.height / 2 - to.y - to.height / 2;
+  if (Math.hypot(dx, dy) < 2) return;
+  el.animate([{translate: `${dx}px ${dy}px`, scale: 1.1, zIndex: 9, position: 'relative'}, {translate: '0 0', scale: 1, zIndex: 9, position: 'relative'}], {duration: 260, easing: 'cubic-bezier(.3,1.25,.5,1)'});
+}
 // 끌어 놓기. 손가락을 거의 움직이지 않았으면 누른 것으로 본다. 놓을 곳이 맞지 않으면 제자리로 돌아간다.
 // sound 를 주면(숫자 놀이) 집을 때, 끄는 동안, 제자리로 돌아갈 때 소리가 난다
 const SLIDE = 45, SLIDE_MS = 70; // 이만큼 움직일 때마다 한 번, 아무리 빨라도 이 시간에 한 번
+const WOBBLE = 16, QUICK = 300, QUICK_WOBBLE = 40; // 아이 손가락은 누를 때도 미끄러진다. 짧게 눌렀으면 더 봐준다
+const NEAR = 40; // 놓을 곳에서 이만큼 벗어나도 넣어 준다
+let holding = null; // 한 번에 하나만 끈다. 다른 손가락이나 손바닥이 닿아도 흔들리지 않는다
 function draggable(el, zones, onDrop, onTap, sound) {
   el.onpointerdown = e => {
-    if (el.disabled || el.dataset.held) return;
-    el.dataset.held = 1; el.setPointerCapture(e.pointerId); el.classList.add('held');
-    const x = e.clientX, y = e.clientY; let far = 0, px = x, py = y, last = 0; sound?.('pick');
-    el.onpointermove = m => { const dx = m.clientX - x, dy = m.clientY - y; far = Math.max(far, Math.hypot(dx, dy)); el.style.translate = `${dx}px ${dy}px`;
+    if (el.disabled || holding?.isConnected) return;
+    holding = el; try { el.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ } el.getAnimations().forEach(a => a.finish()); el.classList.add('held');
+    const id = e.pointerId, x = e.clientX, y = e.clientY, began = e.timeStamp, home = el.getBoundingClientRect(); let far = 0, px = x, py = y, last = 0, over = null; sound?.('pick');
+    // 손가락이나 물건 가운데가 닿은 곳 가운데 가장 가까운 곳
+    const aim = (fx, fy) => {
+      const cx = home.x + home.width / 2 + fx - x, cy = home.y + home.height / 2 + fy - y; let best = null, near = NEAR;
+      for (const z of zones()) { const b = z.getBoundingClientRect(), d = Math.min(...[[fx, fy], [cx, cy]].map(([a, c]) => Math.hypot(Math.max(b.left - a, 0, a - b.right), Math.max(b.top - c, 0, c - b.bottom)))); if (d < near) { near = d; best = z; } }
+      return best;
+    };
+    const light = z => { if (z === over) return; over?.classList.remove('over'); over = z; over?.classList.add('over'); };
+    el.onpointermove = m => { if (m.pointerId !== id) return; const dx = m.clientX - x, dy = m.clientY - y; far = Math.max(far, Math.hypot(dx, dy)); el.style.translate = `${dx}px ${dy}px`;
+      if (far >= WOBBLE) { const z = aim(m.clientX, m.clientY); light(z?.contains(el) ? null : z); }
       if (sound && Math.hypot(m.clientX - px, m.clientY - py) >= SLIDE && m.timeStamp - last >= SLIDE_MS) { px = m.clientX; py = m.clientY; last = m.timeStamp; sound('slide', px / innerWidth); } };
     const end = u => {
-      el.onpointermove = el.onpointerup = el.onpointercancel = null; delete el.dataset.held; el.classList.remove('held');
-      const r = el.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2; el.style.translate = '';
-      if (u.type === 'pointercancel') return;
-      if (far < 10) return onTap?.(el);
-      const zone = zones().find(z => { const b = z.getBoundingClientRect(), pad = 24; return cx > b.left - pad && cx < b.right + pad && cy > b.top - pad && cy < b.bottom + pad; });
+      if (u.pointerId !== id) return;
+      el.onpointermove = el.onpointerup = el.onpointercancel = null; holding = null; light(null);
+      spot = el.getBoundingClientRect(); el.classList.remove('held'); el.style.translate = '';
+      if (u.type === 'pointercancel') return fly(el);
+      const zone = aim(u.clientX, u.clientY), quick = u.timeStamp - began < QUICK && far < QUICK_WOBBLE;
+      if (far < WOBBLE || quick && (!zone || zone.contains(el))) { fly(el); return onTap?.(el); }
+      const parent = el.parentElement;
       if (zone) onDrop(el, zone); else sound?.('back');
+      if (el.parentElement === parent && !el.classList.contains('gone')) fly(el); // 넣지 못했으면 제자리로 돌아간다
     };
     el.onpointerup = el.onpointercancel = end;
   };
   // 키보드로도 쓸 수 있게
-  el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTap?.(el); } };
+  el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spot = el.getBoundingClientRect(); onTap?.(el); } };
 }
 
 export function makeGames(board, {say, cheer}) {
@@ -50,7 +73,7 @@ export function makeGames(board, {say, cheer}) {
     box.onclick = e => {
       const b = e.target.closest('.opt'); if (!b || b.disabled) return;
       if (options[b.dataset.i] === answer) { box.onclick = null; b.classList.remove('hint'); b.classList.add('right'); return done(misses === 0); }
-      nudge(b, 'no'); miss(again, () => [box.children[options.indexOf(answer)]]);
+      nudge(b, 'no'); voice.effect('no'); miss(again, () => [box.children[options.indexOf(answer)]]);
     };
   });
 
@@ -75,18 +98,43 @@ export function makeGames(board, {say, cheer}) {
       return null;
     },
 
+    // 획마다 동그란 점에서 시작해 끝까지 따라간다. 손가락을 떼도 쓴 데까지는 남고, 점이 그 자리에서 기다린다
     trace: q => new Promise(done => {
-      board.innerHTML = `${q.strip ? `<div class="strip word">${q.strip}</div>` : ''}<div class="trace"><svg viewBox="0 0 100 100"><g class="guide">${strokePaths(q.glyph).map(d => `<path d="${d}"/>`).join('')}</g><g class="ink"></g>${strokeStarts(q.glyph).slice(0, 1).map(([x, y]) => `<circle class="dot" cx="${x}" cy="${y}" r="5"/>`).join('')}</svg>${q.pic ? `<span class="emo side">${q.pic}</span>` : ''}</div>`;
+      const paths = strokePaths(q.glyph);
+      board.innerHTML = `${q.strip ? `<div class="strip word">${q.strip}</div>` : ''}<div class="trace"><svg viewBox="0 0 100 100"><g class="guide">${paths.map(d => `<path d="${d}"/>`).join('')}</g><g class="ink">${paths.map(() => '<path/>').join('')}</g><g class="demo"></g><g class="dot"><circle r="6"/><text y="2.9"></text></g></svg>${q.pic ? `<span class="emo side">${q.pic}</span>` : ''}</div>`;
       start(q);
-      const svg = board.querySelector('svg'), ink = svg.querySelector('.ink'), lines = []; let line = null, tries = 0;
+      const svg = board.querySelector('svg'), ink = svg.querySelectorAll('.ink path'), guide = svg.querySelectorAll('.guide path'), dot = svg.querySelector('.dot'), demo = svg.querySelector('.demo');
+      const size = svg.getBoundingClientRect().width || 300, wide = /[가-힣]/.test(q.glyph) ? 10 : 13; // 작은 화면에서도 손가락 굵기만큼은 봐준다
+      const pen = tracer(q.glyph, Math.min(17, Math.max(wide, 2600 / size))); let id = null, lost = 0, off = false;
       const point = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.x) / r.width * 100, (e.clientY - r.y) / r.height * 100]; };
-      svg.onpointerdown = e => { if (line) return; svg.setPointerCapture(e.pointerId); svg.querySelector('.dot')?.remove(); lines.push(line = [point(e)]); ink.insertAdjacentHTML('beforeend', '<path/>'); };
-      svg.onpointermove = e => { if (!line) return; line.push(point(e)); ink.lastChild.setAttribute('d', 'M' + line.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L')); };
-      svg.onpointerup = svg.onpointercancel = () => {
-        if (!line) return; line = null;
-        if (tracedEnough(q.glyph, lines)) { svg.onpointerdown = null; svg.classList.add('good'); return done(null); }
-        // 여러 번 그어도 모자라면 지우고 시작점부터 다시 보여준다
-        if (++tries % 8 === 0) { lines.length = 0; ink.innerHTML = ''; const [x, y] = strokeStarts(q.glyph)[0]; svg.insertAdjacentHTML('beforeend', `<circle class="dot" cx="${x}" cy="${y}" r="5"/>`); say('동그란 점에서 시작해 볼까?'); }
+      const line = pts => 'M' + pts.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L');
+      // 지금 획의 길을 진하게 하고, 쓰는 방향을 선이 흘러가며 보여 준다
+      const show = () => {
+        const s = pen.strokes[pen.at], [x, y] = s[pen.head];
+        ink.forEach((p, i) => { const pts = i < pen.at || pen.done ? pen.strokes[i] : i === pen.at && pen.head ? s.slice(0, pen.head + 1) : null; if (pts) p.setAttribute('d', line(pts)); });
+        guide.forEach((p, i) => p.classList.toggle('now', i === pen.at && !pen.done));
+        dot.style.transform = `translate(${x}px,${y}px)`; dot.querySelector('text').textContent = pen.at + 1;
+      };
+      const lead = () => { demo.innerHTML = pen.done ? '' : `<path pathLength="1" d="${line(pen.strokes[pen.at].slice(pen.head))}"/>`; };
+      show(); lead();
+      svg.onpointerdown = e => {
+        if (id !== null || pen.done) return;
+        id = e.pointerId; try { svg.setPointerCapture(id); } catch { /* 이미 뗀 손가락 */ } svg.classList.add('writing'); off = pen.down(point(e)) === 'off';
+      };
+      svg.onpointermove = e => {
+        if (e.pointerId !== id) return;
+        const steps = e.getCoalescedEvents?.() ?? []; let moved = false, strokes = 0; // 빠르게 그어도 지나간 점을 모두 받는다
+        for (const p of steps.length ? steps : [e]) { const r = pen.move(point(p)); if (r === 'off') off = true; else if (r !== 'stay') moved = true; if (r === 'stroke') strokes++; }
+        if (!moved) return;
+        off = false; lost = 0; show();
+        if (strokes) { lead(); voice.effect('stroke', pen.done ? pen.strokes.length - 1 : pen.at - 1); }
+        if (pen.done) { svg.onpointerdown = svg.onpointermove = null; svg.classList.add('good'); svg.classList.remove('writing'); done(null); }
+      };
+      svg.onpointerup = svg.onpointercancel = e => {
+        if (e.pointerId !== id) return;
+        id = null; pen.up(); if (pen.done) return;
+        svg.classList.remove('writing'); lead(); nudge(dot, 'call');
+        if (off && ++lost % 3 === 0) say('동그란 점에서 시작해 볼까?');
       };
     }),
 
@@ -97,8 +145,8 @@ export function makeGames(board, {say, cheer}) {
       const slots = [...board.querySelectorAll('.slot')], cards = [...board.querySelectorAll('.opt')]; let left = q.parts.length;
       const put = async (el, zone) => {
         const c = q.cards[el.dataset.i], i = +zone.dataset.i;
-        if (q.parts[i] !== c.face || zone.innerHTML) { nudge(el, 'no'); const next = slots.find(z => !z.innerHTML); return miss(q, () => [cards.find(b => !b.classList.contains('gone') && q.cards[b.dataset.i].face === q.parts[next.dataset.i])]); }
-        zone.innerHTML = face(c.face); zone.classList.add('set'); el.classList.add('gone'); el.disabled = true; el.classList.remove('hint'); voice.chime([520]);
+        if (q.parts[i] !== c.face || zone.innerHTML) { nudge(el, 'no'); voice.effect('no'); const next = slots.find(z => !z.innerHTML); return miss(q, () => [cards.find(b => !b.classList.contains('gone') && q.cards[b.dataset.i].face === q.parts[next.dataset.i])]); }
+        zone.innerHTML = face(c.face); zone.classList.add('set'); fly(zone.firstElementChild); el.classList.add('gone'); el.disabled = true; el.classList.remove('hint'); voice.effect('drop', q.parts.length - left);
         const heard = voice.speak(c.sound); // 옮긴 조각의 소리
         if (--left) return;
         await Promise.all([pause(350), Promise.race([heard, pause(1800)])]); // 마지막 조각 소리를 다 듣고 합친다
@@ -113,9 +161,9 @@ export function makeGames(board, {say, cheer}) {
     count: q => new Promise(done => {
       board.innerHTML = `<div class="pile ${q.n > 7 ? 'many' : ''}">${`<button class="thing">${face(q.thing)}</button>`.repeat(q.n > 10 ? q.n + 2 : Math.min(10, q.n + 3))}</div><div class="basket" aria-label="바구니"></div><button class="ok" aria-label="다 담았어요">✓</button>`;
       start(q);
-      const pile = board.querySelector('.pile'), basket = board.querySelector('.basket'), move = el => { const into = el.parentElement === pile; (into ? basket : pile).append(el); if (into) voice.effect('drop', basket.children.length - 1); else voice.effect('back'); };
+      const pile = board.querySelector('.pile'), basket = board.querySelector('.basket'), move = el => { const into = el.parentElement === pile; (into ? basket : pile).append(el); fly(el); if (into) voice.effect('drop', basket.children.length - 1); else voice.effect('back'); };
       pile.querySelectorAll('.thing').forEach(el => draggable(el, () => [basket, pile], (t, zone) => { if (t.parentElement !== zone) move(t); else voice.effect('back'); }, move, voice.effect));
-      board.querySelector('.ok').onclick = e => { if (basket.children.length === q.n) { e.target.disabled = true; done(misses === 0); } else { nudge(basket, 'no'); miss(q, () => []); } };
+      board.querySelector('.ok').onclick = e => { if (basket.children.length === q.n) { e.target.disabled = true; done(misses === 0); } else { nudge(basket, 'no'); voice.effect('no'); miss(q, () => []); } };
     }),
 
     // 그림을 움직여 모으거나 덜어 낸 뒤 개수를 고른다. 맞히면 식을 보여준다
@@ -126,7 +174,7 @@ export function makeGames(board, {say, cheer}) {
       start(q);
       await new Promise(moved => {
         let left = q.b;
-        const move = el => { if (!left || el.parentElement !== from) return; to.append(el); el.classList.add('moved'); voice.effect('drop', q.b - left); if (--left) return; voice.effect('full'); board.querySelectorAll('.thing').forEach(t => { t.disabled = true; }); moved(); };
+        const move = el => { if (!left || el.parentElement !== from) return; to.append(el); fly(el); voice.effect('drop', q.b - left); if (--left) return; voice.effect('full'); board.querySelectorAll('.thing').forEach(t => { t.disabled = true; }); moved(); };
         from.querySelectorAll('.thing').forEach(el => draggable(el, () => [to], move, move, voice.effect));
       });
       if (plus) side.classList.add('empty');
@@ -143,14 +191,14 @@ export function makeGames(board, {say, cheer}) {
       const bins = [...board.querySelectorAll('.bin')], cards = [...board.querySelectorAll('.opt')]; let left = q.cards.length, chosen = null;
       const put = (el, bin) => {
         const c = q.cards[el.dataset.i]; chosen?.classList.remove('chosen'); chosen = null;
-        if (c.bin !== +bin.dataset.i) { nudge(el, 'no'); return miss(q, () => [bins[c.bin]]); }
-        bins.forEach(b => b.classList.remove('hint')); bin.querySelector('.in').insertAdjacentHTML('beforeend', face(c.face)); el.classList.add('gone'); el.disabled = true;
+        if (c.bin !== +bin.dataset.i) { nudge(el, 'no'); voice.effect('no'); return miss(q, () => [bins[c.bin]]); }
+        bins.forEach(b => b.classList.remove('hint')); bin.querySelector('.in').insertAdjacentHTML('beforeend', face(c.face)); fly(bin.querySelector('.in').lastElementChild); el.classList.add('gone'); el.disabled = true;
         const same = bin.querySelector('.in').children.length; voice.effect('drop', same - 1);
         if (!--left) return done(misses === 0);
         if (same === q.cards.filter(o => o.bin === c.bin).length) voice.effect('full'); // 같은 것끼리 다 모였다
       };
       cards.forEach(el => draggable(el, () => bins, put, () => { chosen?.classList.remove('chosen'); chosen = el; el.classList.add('chosen'); say(['어느 상자에 넣을까?']); }, voice.effect));
-      bins.forEach(b => { b.onclick = () => chosen && put(chosen, b); });
+      bins.forEach(b => { b.onclick = () => { if (!chosen) return; spot = chosen.getBoundingClientRect(); put(chosen, b); }; });
     }),
 
     order: q => new Promise(done => {
@@ -159,8 +207,8 @@ export function makeGames(board, {say, cheer}) {
       const blanks = [...board.querySelectorAll('.blank')], cards = [...board.querySelectorAll('.opt')]; let step = 0;
       const put = el => {
         const c = q.cards[el.dataset.i];
-        if (c !== q.answer[step]) { nudge(el, 'no'); return miss(q, () => [cards[q.cards.indexOf(q.answer[step])]]); }
-        blanks[step].innerHTML = face(c); blanks[step].classList.add('set'); el.classList.add('gone'); el.classList.remove('hint'); el.disabled = true; voice.effect('drop', step);
+        if (c !== q.answer[step]) { nudge(el, 'no'); voice.effect('no'); return miss(q, () => [cards[q.cards.indexOf(q.answer[step])]]); }
+        blanks[step].innerHTML = face(c); blanks[step].classList.add('set'); fly(blanks[step].firstElementChild); el.classList.add('gone'); el.classList.remove('hint'); el.disabled = true; voice.effect('drop', step);
         if (++step === q.answer.length) done(misses === 0);
       };
       cards.forEach(el => draggable(el, () => blanks, put, put, voice.effect));
@@ -184,5 +232,5 @@ export function makeGames(board, {say, cheer}) {
       next.onclick = () => { voice.hush(); done(null); };
     })
   };
-  return async q => { const ok = await G[q.type](q); await cheer(q, ok); return ok; };
+  return async q => { holding = null; const ok = await G[q.type](q); await cheer(q, ok); return ok; };
 }

@@ -60,7 +60,7 @@ test('움직이는 소리: 소리 장치가 켜져 있을 때만 내고, 멈춰 
   const tones = [], ramp = {setValueAtTime(v) { assert.ok(v > 0); }, exponentialRampToValueAtTime(v) { assert.ok(v > 0); }};
   Ctx.prototype.createOscillator = () => ({frequency: {...ramp, setValueAtTime: f => tones.push(f)}, connect: x => x, start() {}, stop() {}});
   const gain = Ctx.prototype.createGain; Ctx.prototype.createGain = () => ({gain: ramp, connect: x => x});
-  reset(); for (const [name, value] of [['pick'], ['slide', 0], ['slide', 1.2], ['slide', -1], ['drop', 0], ['drop', 19], ['full'], ['back']]) { const n = tones.length; effect(name, value); assert.ok(tones.length > n && tones.slice(n).every(f => f > 0), name); }
+  reset(); for (const [name, value] of [['pick'], ['slide', 0], ['slide', 1.2], ['slide', -1], ['drop', 0], ['drop', 19], ['full'], ['back'], ['tap'], ['stroke', 9], ['no']]) { const n = tones.length; effect(name, value); assert.ok(tones.length > n && tones.slice(n).every(f => f > 0), name); }
   tones.length = 0; effect('slide', 0); effect('slide', .99); assert.ok(tones[1] > tones[0]); // 오른쪽으로 갈수록 높다
   tones.length = 0; state = 'suspended'; effect('pick'); assert.equal(tones.length, 0);
   Ctx.prototype.createGain = gain; reset();

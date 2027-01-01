@@ -13,6 +13,8 @@ svg{display:block;overflow:visible}
 main{position:fixed;inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 section{position:absolute;inset:0}
 .go{background:linear-gradient(#ff93b4,#ff5388);color:#fff;font-size:clamp(28px,5.2vmin,46px);line-height:1;padding:.6em 1.1em;border-radius:99px;box-shadow:0 7px 0 #cf3769;white-space:nowrap}
+:is(#guide,#open,#choose,#town,#closet,#map,#home,#lit,#clear){touch-action:pan-x pan-y} /* 두 손가락이나 두 번 누르기로 화면이 커지지 않게 */
+#room{touch-action:none}
 .go:active{transform:translateY(5px);box-shadow:0 2px 0 #cf3769}
 .go:disabled{background:#a9b6cc;box-shadow:0 7px 0 #8592ab;font-size:24px;white-space:normal}
 .small{background:#fff;border-radius:18px;min-height:56px;padding:8px 20px;box-shadow:0 5px 0 var(--edge)}
@@ -152,6 +154,10 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .opts.wide{--u:clamp(92px,21vmin,190px)}
 .opts.four{display:grid;grid-template-columns:auto auto;--u:clamp(88px,19vmin,170px)}
 .shape{width:calc(var(--u)*.62)}
+.opt{transition:translate .08s,box-shadow .08s}
+.opt:not(.held):active{translate:0 5px;box-shadow:0 2px 0 #bcdcf3}
+:is(.gate,.room.now,.zo,.round,.thing):not(.held):active{scale:.94}
+:is(.ok,.mic):active{translate:0 5px}
 .opt.right{background:#ffe89a;box-shadow:0 7px 0 #eebd3b;animation:hop .5s}
 .opt.chosen{background:#ffe89a}
 .opt.gone{visibility:hidden}
@@ -159,7 +165,16 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 @keyframes no{25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
 .hint{animation:hint 1s infinite}
 @keyframes hint{50%{transform:translateY(-10px) scale(1.06)}}
-.held{z-index:9;position:relative;scale:1.1}
+.held{z-index:9;position:relative;scale:1.14;filter:drop-shadow(0 12px 10px #33244d40)}
+.opt.held{transition:none}
+/* 여기에 놓으면 들어간다는 표시 */
+.over{outline:6px solid var(--yellow);outline-offset:0;scale:1.03}
+:is(.slot,.blank).over{background:#fff3cf}
+.burst{position:fixed;z-index:20;pointer-events:none}
+.burst i{position:absolute;width:26px;height:26px;margin:-13px;background:var(--yellow);clip-path:polygon(50% 0,63% 34%,100% 36%,71% 59%,81% 95%,50% 74%,19% 95%,29% 59%,0 36%,37% 34%);animation:burst .7s ease-out both}
+.burst i:nth-child(3n){background:var(--pink)}
+.burst i:nth-child(3n+1){background:#5cbcff}
+@keyframes burst{from{transform:rotate(var(--a)) translateY(-20px) scale(.3)}60%{opacity:1}to{transform:rotate(var(--a)) translateY(calc(-22vmin*var(--d))) scale(1);opacity:0}}
 .seq{display:flex;flex-wrap:wrap;justify-content:center;gap:1.4vmin;align-items:center;--u:clamp(52px,11.5vmin,112px)}
 .blank{width:var(--u);height:var(--u);border:5px dashed #a9c5e6;border-radius:24px;display:grid;place-items:center;font-size:calc(var(--u)*.5);color:#7b93bd}
 .blank.set{border-style:solid;border-color:var(--yellow)}
@@ -191,10 +206,20 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .trace svg{width:100%;height:100%;touch-action:none;background:#f1f8ff;border-radius:30px;overflow:hidden}
 .trace path{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .guide path{stroke:#c9dcf2;stroke-width:15}
-.ink path{stroke:var(--pink);stroke-width:9}
+.guide path.now{stroke:#a9cdf3}
+.ink path{stroke:var(--pink);stroke-width:12}
+.good .ink path{stroke:#ffb01f}
+.good .ink{animation:hop .5s;transform-box:fill-box;transform-origin:center}
+/* 쓸 방향으로 선이 흘러간다. 쓰는 동안에는 숨긴다 */
+.demo path{stroke:#fff;stroke-width:5;stroke-dasharray:1;animation:lead 1.9s ease-in-out infinite}
+.writing .demo,.good .demo,.good .dot{display:none}
+@keyframes lead{0%{stroke-dashoffset:1;opacity:1}65%{stroke-dashoffset:0;opacity:1}100%{stroke-dashoffset:0;opacity:0}}
 .good .guide path{stroke:#ffe07a}
-.dot{fill:#22b573;animation:dot 1s infinite;transform-box:fill-box;transform-origin:center}
-@keyframes dot{50%{transform:scale(1.5)}}
+.dot circle{fill:#22b573;animation:dot 1s infinite;transform-box:fill-box;transform-origin:center}
+.dot text{fill:#fff;font-size:8px;text-anchor:middle}
+.writing .dot circle{animation:none}
+.dot.call circle{animation:dot .35s 3}
+@keyframes dot{50%{transform:scale(1.35)}}
 .side.emo{position:absolute;left:calc(100% + 1vmin);bottom:0;font-size:calc(var(--u)*.6)}
 .merge{position:relative;display:flex;gap:1vmin}
 .merge.stack{flex-direction:column}
@@ -305,6 +330,9 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
   #panel{grid-column:1/-1}
   #buddy{grid-row:2;width:24vmin;margin-left:auto;padding:0}
   #side{grid-row:2;width:28vmin}
+  /* 세로 화면은 옆 그림이 없으면 쓰는 칸을 더 키운다 */
+  .trace:not(:has(.side)){height:min(100%,74vmin)}
+  .strip+.trace:not(:has(.side)){height:min(84%,70vmin)}
   #closet{grid-template-columns:1fr;grid-template-rows:auto auto;align-content:center}
   #wearing svg{max-height:30vh}
   #gears{max-height:34vh}

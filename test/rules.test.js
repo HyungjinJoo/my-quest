@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../js/rules.js';
 import {GEAR} from '../js/art.js';
-import {tracedEnough, strokePaths} from '../js/strokes.js';
+import {tracer, strokePoints, hasStrokes} from '../js/strokes.js';
 
 test('이름을 받침에 맞게 부른다', () => {
   assert.equal(R.call('민준'), '민준아'); assert.equal(R.call('서아'), '서아야'); assert.equal(R.call('Leo'), 'Leo');
@@ -113,14 +113,26 @@ test('사흘 넘게 쉰 과목의 도깨비가 부른다', () => {
   const all = R.newState(); all.done = 5; all.lastDay = '2027-01-01'; for (const k in all.quests) all.quests[k].last = '2027-01-01';
   assert.equal(R.lonely(all, '2027-02-01'), null); // 모두 함께 쉬었으면 한 과목만 부르지 않는다
 });
-test('글자를 모아 쓴 획은 칸 안에 있고, 한 획이라도 빼먹으면 아직이다', () => {
-  for (const ch of '가나공책쌍둥이할머니원숭이의사까치뼈왕관윷') {
-    const lines = strokePaths(ch).map(d => d.match(/-?[\d.]+ -?[\d.]+/g).map(p => p.split(' ').map(Number)));
-    assert.ok(lines.flat().every(([x, y]) => x >= 2 && x <= 104 && y >= 0 && y <= 104), ch); assert.ok(tracedEnough(ch, lines), ch); assert.equal(tracedEnough(ch, lines.slice(0, 1)), false, ch);
+// lines 를 차례로 긋고 다 썼는지 본다
+const draws = (ch, lines) => { const t = tracer(ch); for (const l of lines) { t.down(l[0]); for (const p of l) t.move(p); t.up(); } return t.done; };
+test('모든 글자: 획은 칸 안에 있고, 순서대로 다 그어야만 완성된다', () => {
+  const all = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyzㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣㅐㅔ가나공책쌍둥이할머니원숭이의사까치뼈왕관윷'].filter(hasStrokes); assert.ok(all.length > 80);
+  for (const ch of all) {
+    const s = strokePoints(ch); assert.ok(s.flat().every(([x, y]) => x >= 2 && x <= 104 && y >= 0 && y <= 104), ch);
+    assert.ok(draws(ch, s), ch); assert.ok(draws(ch, s.map(l => l.filter((_, i) => i % 9 === 0 || i === l.length - 1))), `${ch} 빠르게`);
+    assert.ok(draws(ch, s.map(l => l.map(([x, y], i) => [x + 4 * Math.sin(i / 4), y + 4 * Math.cos(i / 5)]))), `${ch} 삐뚤빼뚤`);
+    for (let i = 0; i < s.length; i++) assert.equal(draws(ch, s.filter((_, k) => k !== i)), false, `${ch} ${i + 1}번째 획 빠짐`);
+    if (s.at(-1).length > 9) assert.equal(draws(ch, s.map((l, i) => i === s.length - 1 ? l.slice(0, Math.ceil(l.length * .7)) : l)), false, `${ch} 마지막 획 덜 씀`);
   }
 });
-test('따라 쓰기: 대충 맞으면 통과, 한 획을 빼먹으면 아직', () => {
-  assert.ok(tracedEnough('ㄴ', [[[30, 22], [28, 72], [76, 82]]]));
-  assert.equal(tracedEnough('ㅏ', [[[40, 12], [40, 88]]]), false);
-  assert.equal(tracedEnough('ㄱ', [[[50, 50]]]), false);
+test('따라 쓰기: 마구 칠하거나 거꾸로 긋거나 점만 찍으면 아직', () => {
+  const zigzag = n => Array.from({length: n + 1}, (_, i) => [i % 2 ? 90 : 10, 10 + 80 * i / n]);
+  for (const ch of 'ㄱㅏㅇ가공나ABSa') { for (const n of [3, 5, 8]) assert.equal(draws(ch, [zigzag(n)]), false, `${ch} 지그재그 ${n}`); assert.equal(draws(ch, strokePoints(ch).map(l => [l[0]])), false, `${ch} 점`); }
+  assert.equal(draws('ㅡ', [strokePoints('ㅡ')[0].toReversed()]), false);
+  assert.equal(draws('A', strokePoints('A').slice(0, 2)), false);
+});
+test('따라 쓰기: 손가락을 떼었다가 멈춘 곳에서 이어 쓸 수 있다', () => {
+  const [l] = strokePoints('ㅡ'), t = tracer('ㅡ'); t.down(l[0]); for (const p of l.slice(0, 40)) t.move(p); t.up();
+  const at = t.head; assert.ok(at > 30); assert.equal(t.down([50, 95]), 'off'); t.move([60, 95]); assert.equal(t.head, at); t.up();
+  t.down(l[at]); for (const p of l.slice(at)) t.move(p); assert.ok(t.done);
 });
