@@ -31,7 +31,8 @@ const ONES = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여
 // 개수로 읽기(열세 개)와 수로 읽기(십삼)
 export const count = n => n === 0 ? '영' : n === 20 ? '스무' : n === 100 ? '백' : TENS[Math.floor(n / 10)] + ONES[n % 10];
 export const read = n => n === 0 ? '영' : n === 100 ? '백' : (n < 10 ? '' : (n < 20 ? '' : DIGIT[Math.floor(n / 10)]) + '십') + DIGIT[n % 10];
-const en = t => ({t, lang: 'en-US'});
+// 아이폰·아이패드는 대문자 하나를 'capital A'처럼 읽는다. 글자 하나는 소문자로 넘겨 글자 이름만 들리게 한다
+const en = t => ({t: /^[A-Z]$/.test(t) ? t.toLowerCase() : t, lang: 'en-US'});
 // 글자 소리는 다른 말에 묻히지 않게 따로 떼어 천천히 읽는다
 const slow = t => ({t: `${t}.`, slow: true}), twice = t => [slow(t), slow(t)];
 

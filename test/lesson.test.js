@@ -161,3 +161,11 @@ test('영어 낱말이 있는 글자 문제는 앞에 아무 말도 붙이지 �
     assert.ok(asks.length, key); for (const q of asks) assert.deepEqual(q.say, [{t: word, lang: 'en-US'}, '그림을 찾아봐.']);
   }
 });
+test('영어 음성에 대문자 하나만 넘기지 않는다 (아이패드가 capital 을 붙여 읽는다)', () => {
+  let letters = 0;
+  for (let w = 1; w <= data.weeks.length; w++) for (const id of idsOf(data, 'eng', w)) for (const mode of [undefined, 'trace']) for (let i = 1; i <= 12; i++) {
+    const q = question(data, id, {rng: rngFrom(i), week: w, mode}); if (mode && !/^eng\/[A-Za-z]$/.test(id)) continue;
+    for (const p of [...q.say, ...(q.tell ?? [])]) if (p.lang === 'en-US') { assert.doesNotMatch(p.t, /^[A-Z][.,]?$|^[A-Z], /, id); if (p.t.length === 1) { letters++; if (q.hide) assert.equal(p.t, q.answer.toLowerCase()); } }
+  }
+  assert.ok(letters);
+});
