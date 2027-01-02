@@ -312,4 +312,5 @@ try {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 없어도 앱은 돌아간다 */ });
 setTimeout(() => navigator.serviceWorker?.ready.then(r => r.active.postMessage('그림 받기')), 3000); // 그림을 인터넷 없이도 볼 수 있게 받아 둔다
 navigator.storage?.persist?.();
-setTimeout(voice.download, 4000); // 첫 화면이 다 열린 뒤에 받는다
+// 첫 화면이 다 열린 뒤에 받는다. 지금 하는 묶음과 바로 다음 묶음까지 받아 두어, 새 묶음이 열리는 날 인터넷이 없어도 들린다
+setTimeout(() => voice.download(Math.max(...Object.keys(PLACE).map(s => R.packsFor(state, s, R.dayKey()))) + 1), 4000);

@@ -78,8 +78,19 @@ test('만들어 둔 소리 파일: 있는 문장은 파일로, 파일을 못 받
 });
 test('소리 파일 목록에 적힌 파일이 모두 있고, 남는 파일이 없다', async () => {
   const {readdirSync, readFileSync, existsSync} = await import('node:fs'), root = new URL('../', import.meta.url), list = JSON.parse(readFileSync(new URL('data/voice.json', root)));
-  const files = existsSync(new URL('voice', root)) ? readdirSync(new URL('voice', root)).map(f => `voice/${f}`) : [];
+  const files = existsSync(new URL('voice', root)) ? readdirSync(new URL('voice', root), {recursive: true}).filter(f => f.endsWith('.mp3')).map(f => `voice/${f.replaceAll('\\', '/')}`) : [];
   assert.deepEqual([...new Set(Object.values(list))].sort(), files.sort());
+});
+
+test('소리 파일은 열린 묶음과 다음 묶음까지만 미리 받고, 안 쓰는 것은 지운다', async () => {
+  const box = new Map([['http://x/voice/old.mp3', 1], ['http://x/voice/9/z.mp3', 1]]); let got = []; const list = {가: 'voice/a.mp3', 나: 'voice/3/b.mp3', 다: 'voice/4/c.mp3', 라: 'voice/12/d.mp3', 마: 'voice/9/z.mp3'};
+  globalThis.location = {href: 'http://x/'}; globalThis.caches = {open: async () => ({keys: async () => [...box.keys()].map(url => ({url})), delete: async u => box.delete(u), put: async (u, r) => box.set(u, r)})};
+  globalThis.fetch = async u => { if (u !== 'data/voice.json') got.push(u); return {ok: true, json: async () => list}; };
+  const {setup, download} = await import('../js/voice.js'); await setup();
+  await download(3); assert.deepEqual(got.sort(), ['http://x/voice/3/b.mp3', 'http://x/voice/a.mp3']);
+  assert.deepEqual([...box.keys()].sort(), ['http://x/voice/3/b.mp3', 'http://x/voice/9/z.mp3', 'http://x/voice/a.mp3']); // 앞 묶음에서 이미 받은 것은 남는다
+  got = []; await download(4); assert.deepEqual(got, ['http://x/voice/4/c.mp3']);
+  delete globalThis.location; delete globalThis.caches; delete globalThis.fetch; await setup();
 });
 
 test('한 번 말하는 동안 목소리가 바뀌지 않고, 이어 읽은 소리를 먼저 쓴다', async () => {

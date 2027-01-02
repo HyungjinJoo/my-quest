@@ -3,20 +3,23 @@ import {trim} from './family.js';
 let turn = 0, files = {}, clips = new Map(), audio = null, finish = null, ctx = null, cutAt = -1000, now = null, started = false, primed = false, stale = false;
 const sounds = new Map(), loading = new Map(), KEEP = 40; // 한 번 푼 소리는 다시 풀지 않는다. 기기 메모리가 차지 않게 최근 것만 남긴다
 const MADE = 'audio/mpeg'; // 만들어 둔 목소리의 종류. 기기에서 녹음한 것은 mp4 나 webm 이다
-const REST = 450;
+const REST = 320;
 let caller = () => ''; // 아이를 부르는 말. 예: 민준아
 export function setCaller(f) { caller = f; }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // data/voice.json 에 {"기역을 찾아봐.": "voice/giyeok.mp3"} 처럼 적힌 문장은 만들어 둔 소리 파일로 들려준다. 없는 문장은 기기 음성이 읽는다 (만드는 법: dev/make_voice.py)
 export async function setup() { try { files = await (await fetch('data/voice.json')).json(); } catch { files = {}; } }
-// 소리 파일을 뒤에서 조금씩 받아 두어 인터넷이 없어도 들리게 한다. 지금 쓰지 않는 예전 파일은 지운다
-export async function download() {
+// 소리 파일이 처음 쓰이는 묶음. 3묶음부터는 voice/3/이름.mp3 처럼 폴더로 나눠 둔다
+const packOf = f => +(f.match(/^voice\/(\d+)\//)?.[1] ?? 1);
+// 소리 파일을 뒤에서 조금씩 받아 두어 인터넷이 없어도 들리게 한다. 한꺼번에 다 받지 않고 upto 묶음까지만 받는다. 그 뒤의 것은 쓸 때 하나씩 받는다.
+// 지금 쓰지 않는 예전 파일은 지운다
+export async function download(upto = 1) {
   try {
-    const box = await caches.open('kids-voice'), full = f => new URL(f, location.href).href, want = new Set(Object.values(files).map(full)), have = new Set((await box.keys()).map(r => r.url));
+    const box = await caches.open('kids-voice'), full = f => new URL(f, location.href).href, want = new Map(Object.values(files).map(f => [full(f), packOf(f)])), have = new Set((await box.keys()).map(r => r.url));
     if (!want.size) return;
     for (const url of have) if (!want.has(url)) await box.delete(url);
-    const left = [...want].filter(url => !have.has(url));
+    const left = [...want].filter(([url, pack]) => pack <= upto && !have.has(url)).sort((a, b) => a[1] - b[1]).map(([url]) => url);
     await Promise.all([0, 1, 2].map(async () => { for (let url; url = left.shift();) { const r = await fetch(url); if (r.ok) await box.put(url, r); } }));
   } catch { /* 인터넷이 끊겼으면 다음에 열 때 이어 받는다 */ }
 }
