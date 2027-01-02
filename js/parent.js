@@ -1,4 +1,5 @@
 // 부모 화면
+import {iconHtml, placeNow} from './help.js';
 import {AREAS, owner, status, dayKey, homeOpen, homeNext, homeCount, HOMES, MONTH, PACKS, SHIFT, learned, openPacks, packsFor, openDay, slotOf, isFeast, setProgress, SUBJECTS, josa} from './rules.js';
 import {PLACE, labelOf, idsOf} from './lesson.js';
 import {readFile} from './store.js';
@@ -6,7 +7,7 @@ import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from
 import {koDay, sendMemo} from './memo.js';
 import * as voice from './voice.js';
 import {ANIMALS, drawHero, setFace} from './art.js';
-import {START, ZOOM, fit, square, shrink, cut, loadPhoto, savePhoto, removePhoto} from './photo.js';
+import {START, ZOOM, fit, square, shrink, cut, loadPhoto, savePhoto, removePhoto, setIcon} from './photo.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
@@ -96,6 +97,7 @@ function familyCard(card, nameOf) {
 function photoCard(card, state) {
   let kept = null, now = null, view = null, turn = 0; // kept: 저장한 사진, now 와 view: 맞추고 있는 사진과 자리
   const $ = s => card.querySelector(s), msg = t => { const m = $('#h-msg'); if (m) m.textContent = t; };
+  const wear = face => { setFace(face); setIcon(face); };
   const hero = src => `<div class="ph-hero">${drawHero(ANIMALS[state.hero ?? 0], state.wear, src)}</div>`;
   const picker = (id, text, cls = '') => `<label class="small file ${cls}" for="${id}">${text}<input id="${id}" type="file" accept="image/*"></label>`;
   function show(note = '') {
@@ -103,7 +105,7 @@ function photoCard(card, state) {
     <div class="ph">${now ? `<div class="ph-crop"><img src="${now.src}" alt="고른 사진" draggable="false"><i></i></div><div class="ph-side"><p><b>얼굴을 동그라미에 맞춰 주세요</b></p><p>사진을 손가락으로 끌어 옮기세요.</p><label for="h-size">크기<input id="h-size" type="range" min="1" max="${ZOOM}" step=".01" value="${view.z}"></label><div class="row"><button class="small ph-main" id="h-ok">이 얼굴로 할래요</button><button class="small" id="h-no">취소</button></div></div>${hero(now.src)}`
       : kept ? `${hero(kept.face)}<div class="ph-side"><p><b>아이 얼굴을 쓰고 있어요</b></p><div class="row">${picker('h-in', '사진 바꾸기')}<button class="small" id="h-move">위치 다시 맞추기</button><button class="small danger press" id="h-del"><span>사진 지우기</span></button></div><p>사진을 지우면 동물 얼굴로 돌아가요.</p></div>`
       : `${hero('')}<div class="ph-side"><p><b>아직 사진이 없어요</b></p><p>얼굴이 크고 밝게 나온 사진이 좋아요.</p><div class="row">${picker('h-in', '사진 고르기', 'ph-main')}</div></div>`}</div>
-    <p id="h-msg" role="status">${esc(note)}</p><p class="note">기기마다 따로 넣어야 해요. 앱을 지우면 이 사진도 사라지지만, 사진 앱의 원본은 그대로 있어요.</p>`;
+    <p id="h-msg" role="status">${esc(note)}</p>${kept && !now ? iconHtml(placeNow(), kept.face) : ''}<p class="note">기기마다 따로 넣어야 해요. 앱을 지우면 이 사진도 사라지지만, 사진 앱의 원본은 그대로 있어요.</p>`;
     if (now) return fitting();
     $('#h-in').onchange = async e => {
       const file = e.target.files[0], mine = ++turn; e.target.value = ''; if (!file) return;
@@ -114,7 +116,7 @@ function photoCard(card, state) {
     if (!kept) return;
     $('#h-move').onclick = () => { turn++; now = kept; view = kept.view; show(); };
     holdFor($('#h-del'), async () => {
-      turn++; try { await removePhoto(); kept = null; setFace(''); show('사진을 지웠어요.'); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); }
+      turn++; try { await removePhoto(); kept = null; wear(''); show('사진을 지웠어요.'); } catch { msg('지우지 못했어요. 앱을 닫았다가 다시 열어 주세요.'); }
     }, () => msg('3초 동안 꾹 누르면 지워요.'));
   }
   // 끌고 키우는 대로 왼쪽 사진과 오른쪽 영웅을 함께 바꾼다
@@ -135,12 +137,12 @@ function photoCard(card, state) {
     $('#h-ok').onclick = async e => {
       e.target.disabled = true; const next = {src: now.src, w: now.w, h: now.h, view};
       try { next.face = await cut(next, view); await savePhoto(next); } catch { e.target.disabled = false; return msg('사진을 저장하지 못했어요. 기기의 저장 공간을 확인해 주세요.'); }
-      kept = next; now = null; setFace(next.face); show('저장했어요. 이제 영웅이 아이 얼굴이에요!');
+      kept = next; now = null; wear(next.face); show('저장했어요. 이제 영웅이 아이 얼굴이에요!');
     };
     place();
   }
   show(); const mine = turn;
-  loadPhoto().then(p => { if (p && mine === turn && !now) { kept = p; setFace(p.face); show(); } }).catch(() => msg('이 기기에서는 사진을 저장할 수 없어요.'));
+  loadPhoto().then(p => { if (p && mine === turn && !now) { kept = p; wear(p.face); show(); } }).catch(() => msg('이 기기에서는 사진을 저장할 수 없어요.'));
 }
 
 /* ---------- 다른 기기에서 이어 하기 ---------- */

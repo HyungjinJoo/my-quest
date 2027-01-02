@@ -30,6 +30,19 @@ export async function cut({src, w, h}, view) {
   const i = await open(src), s = square(view, w, h); return paint(FACE, FACE, x => x.drawImage(i, s.x, s.y, s.size, s.size, 0, 0, FACE, FACE));
 }
 
+/* ---------- 홈 화면 아이콘 ---------- */
+// 아이폰과 아이패드는 '홈 화면에 추가'를 누를 때 이 태그의 그림을 쓴다. 사진은 어디에도 올리지 않고 주소 안에 그림째로 넣는다
+const ICON = 180; let turn = 0, plain;
+export async function setIcon(face) {
+  const link = document.querySelector('link[rel=apple-touch-icon]'), mine = ++turn; if (!link) return;
+  plain ??= link.getAttribute('href'); let href = plain;
+  if (face) try {
+    const i = await open(face), c = document.createElement('canvas'); c.width = c.height = ICON;
+    c.getContext('2d').drawImage(i, 0, 0, ICON, ICON); href = c.toDataURL('image/png');
+  } catch { /* 그리지 못하면 원래 그림을 쓴다 */ }
+  if (mine === turn) link.setAttribute('href', href); // 그리는 사이에 사진이 또 바뀌었으면 나중 것만 쓴다
+}
+
 /* ---------- 저장 ---------- */
 // 저장하는 것: {src: 줄인 사진, w, h, view: 자를 자리, face: 잘라 낸 얼굴}. 망가진 것은 없는 것으로 본다
 const jpeg = s => typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s);

@@ -22,15 +22,28 @@ const list = steps => `<ol>${steps.map(s => `<li>${s}</li>`).join('')}</ol>`;
 const card = (title, body, cls = '') => `<section class="card ${cls}"><h2>${title}</h2>${body}</section>`;
 
 // 홈 화면에 추가하는 방법. 아이패드는 브라우저와 홈 화면 앱의 기록이 따로라서 이름과 생일을 한 번 더 적어야 이어진다
-const IOS = list([
+const IOS_ADD = [
   '사파리에서 <b>공유 버튼</b>(네모에서 화살표가 위로 나온 모양)을 눌러요. 안 보이면 <b>점 세 개(⋯)</b> 안에 있어요.',
-  '<b>홈 화면에 추가</b>를 누르고 <b>추가</b>를 눌러요. ‘웹 앱으로 열기’가 보이면 켜 두세요.',
+  '<b>홈 화면에 추가</b>를 누르고 <b>추가</b>를 눌러요. ‘웹 앱으로 열기’가 보이면 켜 두세요.'
+];
+const IOS = list([
+  ...IOS_ADD,
   LOGIN('홈 화면에 생긴 아이콘으로 열어'),
   '이제부터는 <b>홈 화면 아이콘으로</b> 열어요.'
-]);
+]) + '<p>아이 사진을 아이콘으로 쓰려면, 추가하기 전에 사파리에서 <b>부모 → 영웅 얼굴</b>에 사진을 먼저 넣어 주세요.</p>';
 const ANDROID = list([
   '크롬 오른쪽 위 <b>점 세 개(⋮)</b>를 눌러요.', '<b>홈 화면에 추가</b>나 <b>앱 설치</b>를 눌러요.', '홈 화면에 생긴 아이콘으로 열어요. 크롬에서 하던 기록이 그대로 이어져요.'
 ]);
+
+// 영웅 얼굴 사진을 홈 화면 아이콘으로 쓰는 방법. 아이콘은 추가하는 순간에 정해지고, 새로 추가한 앱은 기록과 사진이 비어 있다
+export function iconHtml(place, face) {
+  if (place === 'pc' || place === 'android') return '<p class="note">아이패드나 아이폰의 사파리에서 사진을 넣으면 홈 화면 아이콘도 그 사진으로 만들 수 있어요.</p>';
+  const first = '쓰던 아이콘이 있으면 그 앱의 <b>부모 → 다른 기기에서 이어 하기</b>가 켜져 있는지 먼저 봐 주세요. 켜져 있어야 기록이 이어져요.';
+  const steps = place === 'ios' ? [first, ...IOS_ADD] : [first, '<b>사파리</b>로 이 앱의 주소를 열고, 거기서도 <b>부모 → 영웅 얼굴</b>에 사진을 넣어요.', ...IOS_ADD];
+  return `<div class="ph-icon"><img src="${face}" alt="홈 화면 아이콘 미리 보기"><div><p><b>${place === 'ios' ? '홈 화면 아이콘도 이 사진으로 나와요' : '홈 화면 아이콘도 이 사진으로 바꾸려면'}</b></p><p>이미 추가한 아이콘은 안 바뀌어서 새로 추가해야 해요.</p></div></div>
+  ${list([...steps, LOGIN('새 아이콘으로 열어'), '영웅 얼굴 사진은 새 앱에서 한 번 더 넣어요.'])}
+  <p class="note">새 앱에서 기록이 이어진 것을 본 다음에 쓰던 아이콘을 지워 주세요. 가족 목소리 녹음은 새 앱으로 옮겨지지 않아요.</p>`;
+}
 
 export function helpHtml(place) {
   const [title, text] = NOW[place];

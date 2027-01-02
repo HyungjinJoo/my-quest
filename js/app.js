@@ -12,7 +12,7 @@ import {makeGames} from './games.js';
 import {parentView, stepView, holdFor} from './parent.js';
 import {helpView} from './help.js';
 import {loadClips} from './family.js';
-import {loadPhoto} from './photo.js';
+import {loadPhoto, setIcon} from './photo.js';
 
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -302,7 +302,7 @@ $('bg').innerHTML = scene('sky'); entitle(); sync();
 try {
   data = joinMonths(await Promise.all(Array.from({length: R.PACKS}, async (_, i) => (await fetch(`data/month${i + 1}.json`)).json()))); await voice.setup();
   // 가족 목소리나 사진을 못 읽거나 늦으면 기계 음성과 동물 얼굴로 시작한다. 늦게라도 읽으면 그때부터 쓴다
-  await Promise.race([Promise.all([loadClips().then(voice.setClips).catch(() => {}), loadPhoto().then(p => setFace(p?.face)).catch(() => {})]), pause(2000)]); $('go').disabled = false; $('go').textContent = '시작!';
+  await Promise.race([Promise.all([loadClips().then(voice.setClips).catch(() => {}), loadPhoto().then(p => { setFace(p?.face); setIcon(p?.face); }).catch(() => {})]), pause(2000)]); $('go').disabled = false; $('go').textContent = '시작!';
 } catch { $('go').textContent = '인터넷을 확인한 뒤 다시 열어 주세요'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 없어도 앱은 돌아간다 */ });
 navigator.storage?.persist?.();
