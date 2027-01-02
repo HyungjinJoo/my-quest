@@ -1,5 +1,5 @@
 // 인터넷이 되면 새 파일을 받고, 안 되거나 느리면 저장해 둔 파일로 연다.
-const CACHE = 'kids-learning-29', VOICE = 'kids-voice', ART = 'kids-art-1'; // 소리 파일은 따로 두어 앱이 바뀌어도 다시 받지 않는다;
+const CACHE = 'kids-learning-30', VOICE = 'kids-voice', ART = 'kids-art-1'; // 소리 파일은 따로 두어 앱이 바뀌어도 다시 받지 않는다;
 const FILES = ['./', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/art.js', 'js/cloud.js', 'js/family.js', 'js/games.js', 'js/help.js', 'js/lesson.js', 'js/memo.js', 'js/parent.js', 'js/photo.js', 'js/rules.js', 'js/solid.js', 'js/solid-map.js', 'js/store.js', 'js/strokes.js', 'js/sync.js', 'js/voice.js', 'data/month1.json', 'data/month2.json', 'data/month3.json', 'data/month4.json', 'data/month5.json', 'data/month6.json', 'data/month7.json', 'data/month8.json', 'data/month9.json', 'data/month10.json', 'data/month11.json', 'data/month12.json', 'data/month13.json', 'data/voice.json', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 // 입체 그림 파일(art/이름.webp). 그림을 다시 만들면 ART 번호를 올린다
 const run = (n, f, from = 0) => Array.from({length: n}, (_, i) => f(i + from));

@@ -41,7 +41,7 @@ if __name__ == '__main__':
     a = argparse.ArgumentParser(); a.add_argument('lines'); a.add_argument('--model'); a.add_argument('--work', required=True); a.add_argument('--upto', type=int, default=99, help='이 묶음까지만'); a.add_argument('--need', type=int, default=8, help='글자마다 모을 소리'); a.add_argument('--minutes', type=float, default=0, help='0이면 모아 둔 것에서 고르기만 한다'); a.add_argument('--batch', type=int, default=28)
     o = a.parse_args(); work = Path(o.work); pool = pickle.loads(work.read_bytes()) if work.exists() else {}
     lines = {l['t'][0]: l for l in json.load(open(o.lines)) if l['lang'] == 'ko-KR' and l['slow'] and len(l['t']) == 2}; mine = [x for x, l in lines.items() if l['pack'] <= o.upto]
-    asr = WhisperModel('small', compute_type='int8', cpu_threads=1, num_workers=4); listen = ThreadPoolExecutor(4); end = time.time() + o.minutes * 60; short = lambda: sorted((x for x in mine if len(pool.get(x, [])) < o.need), key=lambda x: (len(pool.get(x, [])), random.random()))
+    asr = WhisperModel('small', compute_type='int8', cpu_threads=1, num_workers=4); listen = ThreadPoolExecutor(4); end = time.time() + o.minutes * 60; short = lambda: sorted((x for x in mine if (n := len(pool.get(x, []))) < o.need and (n < 3 or max(c[0] for c in pool[x]) < 2)), key=lambda x: (len(pool.get(x, [])), random.random())) # 셋 안에 또렷한 것이 나오면 그만 모은다
     if o.minutes and short():
         from qwen_tts import Qwen3TTSModel
         sp = importlib.util.spec_from_file_location('make_voice', ROOT / 'dev' / 'make_voice.py'); mv = importlib.util.module_from_spec(sp); sp.loader.exec_module(mv); mv.np = np
@@ -53,15 +53,16 @@ if __name__ == '__main__':
                 if not cut and len(P := pieces(np.asarray(w, 'f4'))) == len(row): got += [(x, c.astype('f4')) for x, c in zip(row, P) if x in lines and .22 < len(c) / RATE < .95]
             for (x, c), (s, other) in zip(got, listen.map(lambda g: judge(asr, g[1], g[0]), got)): pool.setdefault(x, []).append((s, other, c))
             work.with_suffix('.tmp').write_bytes(pickle.dumps(pool)); os.replace(work.with_suffix('.tmp'), work); print('새 소리', len(got), '모자란 글자', len(short()), flush=True)
-    book = ROOT / 'data' / 'voice.json'; files = json.loads(book.read_text()); keep = {x for x in mine if Path(files.get(x + '.', '')).name.startswith('L')}; weak = []
+    book = ROOT / 'data' / 'voice.json'; files = json.loads(book.read_text()); made = lambda x: Path(files.get(x + '.', '')).name.startswith('L'); weak = [] # 이미 만들어 넣은 글자는 훨씬 나은 소리가 있을 때만 바꾼다
     def best(x):
         old = files.get(x + '.'); had = None if not old else ((w := read(ROOT / old)), *judge(asr, w, x)); new = max(pool.get(x, []), key=lambda c: c[0] - 8 * max(0, .32 - len(c[2]) / RATE), default=None)
-        return (x, *((new[2], new[0], new[1], '새') if new and (not had or new[0] >= had[1] - .5) else (*had, '옛') if had else (None, 0, '', '없음')))
-    for x, w, s, other, kind in listen.map(best, [x for x in mine if x not in keep]):
+        return (x, *((new[2], new[0], new[1], '새') if new and (not had and new[0] >= -5 or had and new[0] >= had[1] + (1 if made(x) else -.5)) else (*had, '옛') if had else (None, 0, '', '없음')))
+    for x, w, s, other, kind in listen.map(best, mine):
+        if kind == '옛' and made(x): continue
         print(x, kind, round(s, 1), other, end=' | ')
         if w is None: weak.append(x); continue
         p = lines[x]['pack']; f = 'voice/' + (f'{p}/' if p > 2 else '') + 'L' + hashlib.sha1(w.tobytes()).hexdigest()[:12] + '.mp3'; (ROOT / f).parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(suffix='.wav') as t: sf.write(t.name, loud(w), RATE); subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', t.name, '-ac', '1', '-b:a', '48k', '-map_metadata', '-1', str(ROOT / f)], check=True)
-        if old := files.get(x + '.'): (ROOT / old).unlink(missing_ok=True)
+        if (old := files.get(x + '.')) and old != f: (ROOT / old).unlink(missing_ok=True)
         files[x + '.'] = f
     book.write_text(json.dumps(files, ensure_ascii=False, separators=(',', ':')) + '\n'); print('\n소리가 없는 글자', weak)
