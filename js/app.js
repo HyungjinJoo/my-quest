@@ -75,7 +75,7 @@ const online = {
   // 다른 아이의 기록 파일을 가져왔으면 지금 이어진 기록을 덮어쓰지 않게 끊는다
   async imported(next) { if (link && await idOf(next.name, next.birth) !== link.id) setLink(null); keep(next); }
 };
-const me = () => R.call(state.name), hero = () => ANIMALS[state.hero];
+const me = () => R.call(state.name), hero = () => ANIMALS[state.hero]; voice.setCaller(() => state.name ? me() : '');
 
 /* ---------- 고양이 대장의 말. 20초 동안 반응이 없으면 두 번까지 이름을 부른다 ---------- */
 let line = [], idle, nudges = 0;
@@ -157,7 +157,7 @@ const VIEW = {
     $('won').innerHTML = ''; redraw($('won'), drawHero(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
     say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
   },
-  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak(`${R.call(name)}, 안녕!`), check: () => voice.check(`${me()}, 안녕!`), help: () => help('parent'), unsaved: () => unsaved, online}); },
+  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak({t: `${R.call(name)}, 안녕!`, named: true}), check: () => voice.check({t: `${me()}, 안녕!`, named: true}), help: () => help('parent'), unsaved: () => unsaved, online}); },
   help() { helpView($('help'), () => show(helpFrom)); }
 };
 let helpFrom = 'open'; // 사용 방법을 닫으면 돌아갈 화면
@@ -234,7 +234,7 @@ async function playRoom(i) {
 /* ---------- 누르기 ---------- */
 const hello = () => { const n = $('name').value.trim(); $('hello').textContent = n ? `“${R.call(n)}, 안녕!”` : '이름을 적으면 이렇게 불러요'; return n; };
 $('name').oninput = () => { hello(); asked(); }; $('birth').oninput = () => asked();
-$('hear').onclick = () => { const n = hello(); if (n) voice.speak(`${R.call(n)}, 안녕!`); else $('name').focus(); };
+$('hear').onclick = () => { const n = hello(); if (n) voice.speak({t: `${R.call(n)}, 안녕!`, named: true}); else $('name').focus(); };
 // 이름과 생일로 하던 기록을 찾는다. 없거나 찾지 못하면 까닭을 알리고 새로 시작할지 묻는다
 function asked(text = '', fresh = '', tips = false) { $('join-tips').hidden = !tips; $('join-msg').textContent = text; $('fresh').hidden = !fresh; $('fresh').textContent = fresh; }
 let looking = false;

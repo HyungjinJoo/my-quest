@@ -24,12 +24,21 @@ function fly(el, from = spot) {
 const SLIDE = 45, SLIDE_MS = 70; // 이만큼 움직일 때마다 한 번, 아무리 빨라도 이 시간에 한 번
 const WOBBLE = 16, QUICK = 300, QUICK_WOBBLE = 40; // 아이 손가락은 누를 때도 미끄러진다. 짧게 눌렀으면 더 봐준다
 const NEAR = 40; // 놓을 곳에서 이만큼 벗어나도 넣어 준다
-let holding = null; // 한 번에 하나만 끈다. 다른 손가락이나 손바닥이 닿아도 흔들리지 않는다
+const STILL = 700; // 이만큼 움직임이 없으면 놓친 것으로 보고 새로 누른 것을 끈다
+// 한 번에 하나만 끈다. 다른 손가락이나 손바닥이 닿아도 흔들리지 않는다: {el, touch, at(마지막으로 움직인 때), drop(지금 자리에 놓기), stop(제자리로)}
+// 손을 뗐다는 신호가 안 오는 일이 있다. 그때 이 값이 남으면 그 뒤로 아무것도 끌 수 없으므로, 아래 여러 길로 반드시 비운다
+let holding = null;
+if (typeof window !== 'undefined') {
+  for (const type of ['touchend', 'touchcancel']) window.addEventListener(type, e => { const h = holding; if (h?.touch && !e.touches.length) setTimeout(() => { if (holding === h) type === 'touchend' ? h.drop() : h.stop(); }, 60); }, {capture: true, passive: true});
+  window.addEventListener('blur', () => holding?.stop()); document.addEventListener('visibilitychange', () => holding?.stop());
+}
 function draggable(el, zones, onDrop, onTap, sound) {
   el.onpointerdown = e => {
-    if (el.disabled || holding?.isConnected) return;
-    holding = el; try { el.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ } el.getAnimations().forEach(a => a.cancel()); el.classList.add('held');
-    const id = e.pointerId, x = e.clientX, y = e.clientY, began = e.timeStamp, home = el.getBoundingClientRect(); let far = 0, px = x, py = y, last = 0, over = null; sound?.('pick');
+    if (el.disabled || e.button > 0) return;
+    if (holding) { if (holding.el.isConnected && !e.isPrimary && performance.now() - holding.at < STILL) return; holding.stop(); }
+    try { el.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ }
+    el.getAnimations().forEach(a => a.cancel()); el.classList.add('held');
+    const id = e.pointerId, x = e.clientX, y = e.clientY, began = e.timeStamp, home = el.getBoundingClientRect(); let far = 0, px = x, py = y, fx = x, fy = y, last = 0, over = null;
     // 손가락이나 물건 가운데가 닿은 곳 가운데 가장 가까운 곳
     const aim = (fx, fy) => {
       const cx = home.x + home.width / 2 + fx - x, cy = home.y + home.height / 2 + fy - y; let best = null, near = NEAR;
@@ -37,12 +46,12 @@ function draggable(el, zones, onDrop, onTap, sound) {
       return best;
     };
     const light = z => { if (z === over) return; over?.classList.remove('aim'); over = z; over?.classList.add('aim'); };
-    el.onpointermove = m => { if (m.pointerId !== id) return; const dx = m.clientX - x, dy = m.clientY - y; far = Math.max(far, Math.hypot(dx, dy)); el.style.translate = `${dx}px ${dy}px`;
+    const move = m => { if (m.pointerId !== id) return; mine.at = performance.now(); fx = m.clientX; fy = m.clientY; const dx = m.clientX - x, dy = m.clientY - y; far = Math.max(far, Math.hypot(dx, dy)); el.style.translate = `${dx}px ${dy}px`;
       if (far >= WOBBLE) { const z = aim(m.clientX, m.clientY); light(z?.contains(el) ? null : z); }
       if (sound && Math.hypot(m.clientX - px, m.clientY - py) >= SLIDE && m.timeStamp - last >= SLIDE_MS) { px = m.clientX; py = m.clientY; last = m.timeStamp; sound('slide', px / innerWidth); } };
     const end = u => {
       if (u.pointerId !== id) return;
-      el.onpointermove = el.onpointerup = el.onpointercancel = null; holding = null; light(null);
+      window.removeEventListener('pointermove', move, true); window.removeEventListener('pointerup', end, true); window.removeEventListener('pointercancel', end, true); if (holding === mine) holding = null; light(null);
       spot = el.getBoundingClientRect(); el.classList.remove('held'); el.style.translate = '';
       if (u.type === 'pointercancel') return fly(el);
       const zone = aim(u.clientX, u.clientY), quick = u.timeStamp - began < QUICK && far < QUICK_WOBBLE;
@@ -51,7 +60,11 @@ function draggable(el, zones, onDrop, onTap, sound) {
       if (zone) onDrop(el, zone); else sound?.('back');
       if (el.parentElement === parent && !el.classList.contains('gone')) fly(el); // 넣지 못했으면 제자리로 돌아간다
     };
-    el.onpointerup = el.onpointercancel = end;
+    const late = type => end({type, pointerId: id, clientX: fx, clientY: fy, timeStamp: performance.now()});
+    const mine = holding = {el, touch: e.pointerType === 'touch', at: performance.now(), drop: () => late('pointerup'), stop: () => late('pointercancel')};
+    // 물건이 아니라 창에서 듣는다. 손가락을 물건에 붙여 두는 기능이 풀려도 놓치지 않는다
+    window.addEventListener('pointermove', move, true); window.addEventListener('pointerup', end, true); window.addEventListener('pointercancel', end, true);
+    sound?.('pick');
   };
   // 키보드로도 쓸 수 있게
   el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); spot = el.getBoundingClientRect(); onTap?.(el); } };
@@ -105,7 +118,7 @@ export function makeGames(board, {say, cheer}) {
       start(q);
       const svg = board.querySelector('svg'), ink = svg.querySelectorAll('.ink path'), guide = svg.querySelectorAll('.guide path'), dot = svg.querySelector('.dot'), demo = svg.querySelector('.demo');
       const size = svg.getBoundingClientRect().width || 300, wide = /[가-힣]/.test(q.glyph) ? 10 : 13; // 작은 화면에서도 손가락 굵기만큼은 봐준다
-      const pen = tracer(q.glyph, Math.min(17, Math.max(wide, 2600 / size))); let id = null, lost = 0, off = false;
+      const pen = tracer(q.glyph, Math.min(17, Math.max(wide, 2600 / size))); let id = null, at = 0, lost = 0, off = false;
       const point = e => { const r = svg.getBoundingClientRect(); return [(e.clientX - r.x) / r.width * 100, (e.clientY - r.y) / r.height * 100]; };
       const line = pts => 'M' + pts.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L');
       // 지금 획의 길을 진하게 하고, 쓰는 방향을 선이 흘러가며 보여 준다
@@ -118,11 +131,12 @@ export function makeGames(board, {say, cheer}) {
       const lead = () => { demo.innerHTML = pen.done ? '' : `<path pathLength="1" d="${line(pen.strokes[pen.at].slice(pen.head))}"/>`; };
       show(); lead();
       svg.onpointerdown = e => {
-        if (id !== null || pen.done) return;
+        if (pen.done || id !== null && !e.isPrimary && performance.now() - at < STILL) return; // 뗐다는 신호가 빠져도 다시 쓸 수 있다
+        if (id !== null) pen.up(); at = performance.now();
         id = e.pointerId; try { svg.setPointerCapture(id); } catch { /* 이미 뗀 손가락 */ } svg.classList.add('writing'); off = pen.down(point(e)) === 'off';
       };
       svg.onpointermove = e => {
-        if (e.pointerId !== id) return;
+        if (e.pointerId !== id) return; at = performance.now();
         const steps = e.getCoalescedEvents?.() ?? []; let moved = false, strokes = 0; // 빠르게 그어도 지나간 점을 모두 받는다
         for (const p of steps.length ? steps : [e]) { const r = pen.move(point(p)); if (r === 'off') off = true; else if (r !== 'stay') moved = true; if (r === 'stroke') strokes++; }
         if (!moved) return;

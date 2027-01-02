@@ -4,6 +4,8 @@ let turn = 0, files = {}, clips = new Map(), audio = null, finish = null, ctx = 
 const sounds = new Map(), loading = new Map(), KEEP = 40; // 한 번 푼 소리는 다시 풀지 않는다. 기기 메모리가 차지 않게 최근 것만 남긴다
 const MADE = 'audio/mpeg'; // 만들어 둔 목소리의 종류. 기기에서 녹음한 것은 mp4 나 webm 이다
 const REST = 450;
+let caller = () => ''; // 아이를 부르는 말. 예: 민준아
+export function setCaller(f) { caller = f; }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // data/voice.json 에 {"기역을 찾아봐.": "voice/giyeok.mp3"} 처럼 적힌 문장은 만들어 둔 소리 파일로 들려준다. 없는 문장은 기기 음성이 읽는다 (만드는 법: dev/make_voice.py)
@@ -55,7 +57,7 @@ function utter(text, lang, slow) {
   primed = true;
   return new Promise(done => {
     const u = now = new SpeechSynthesisUtterance(text); // 변수에 잡아 두지 않으면 말하는 도중에 지워지는 기기가 있다
-    u.lang = lang; u.rate = slow ? .6 : lang === 'ko-KR' ? .92 : .8; u.pitch = 1.15;
+    u.lang = lang; u.rate = slow ? .6 : lang === 'ko-KR' ? .92 : .8; u.pitch = 1; // 높이를 바꾸면 더 기계처럼 들린다
     const v = bestVoice(speechSynthesis.getVoices(), lang); if (v) u.voice = v;
     u.onstart = () => { started = true; };
     u.onend = () => { started = true; done(); }; // 시작 신호 없이 끝 신호만 보내는 브라우저도 있다
@@ -81,7 +83,7 @@ async function open(t) {
 }
 // 끝까지 들었거나 끊기면 true, 소리를 켤 수 없으면 false
 async function playSound({buf, start, length, gain}, mine) {
-  if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), wait(400)]);
+  if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), wait(1200)]); // 처음 켤 때 늦는 기기가 있다. 서두르면 첫마디가 기기 음성으로 나온다
   if (mine !== turn) return true;
   if (ctx.state !== 'running') { stale = true; return false; }
   const from = ctx, at = from.currentTime; let dead = false;
@@ -121,10 +123,12 @@ function prime() {
 
 // 할 말을 무엇으로 들려줄지 정한다: 가족 목소리(clip), 만들어 둔 소리(file), 기기 음성(tts).
 // 이어지는 마디는 한 번에 읽은 소리가 있으면 그것을 쓴다. 한 번 말하는 동안 만들어 둔 목소리와 기기 음성이 섞이면 어색하므로,
-// 소리 파일이 없는 마디가 하나라도 있으면 가족 목소리가 아닌 한국어는 모두 기기 음성으로 읽는다. 영어는 영어 하나로 따로 본다
+// 소리 파일이 없는 마디가 하나라도 있으면 가족 목소리가 아닌 한국어는 모두 기기 음성으로 읽는다. 영어는 영어 하나로 따로 본다.
+// 이름이 든 말은 공개된 소리 파일에 없다. 이름이 든 녹음도 없으면 부르는 말을 빼고 만들어 둔 목소리로 들려준다. named 는 이름을 꼭 들려줘야 하는 말이다
 export function plan(parts) {
-  const all = [parts].flat().map(p => typeof p === 'string' ? {t: p} : p).map(({t, lang = 'ko-KR', slow = false}) => ({t, lang, slow})), ko = p => p.lang === 'ko-KR', out = [];
-  const cover = use => { const got = [];
+  const whole = [parts].flat().map(p => typeof p === 'string' ? {t: p} : p), full = ({t, lang = 'ko-KR', slow = false}) => ({t, lang, slow}), ko = p => p.lang === 'ko-KR', out = [], me = caller();
+  const bare = ({t, ...p}) => ({...p, t: me && !p.named && (t.startsWith(`${me}!`) || t.startsWith(`${me},`)) ? t.slice(me.length + 1).trim() : t});
+  const cover = (use, all = whole.map(full)) => { const got = [];
     for (let i = 0; i < all.length;) {
       let end = i + 1, hit = null; if (ko(all[i])) while (end < all.length && ko(all[end])) end++;
       for (let j = end; j > i && !hit; j--) { const run = all.slice(i, j), t = run.map(p => p.t).join(' ');
@@ -132,7 +136,8 @@ export function plan(parts) {
       hit ??= {...all[i], by: !ko(all[i]) && ctx && files[all[i].t] ? 'file' : 'tts', n: 1}; got.push(hit); i += hit.n;
     }
     return got; };
-  let way = cover(true); if (way.some(p => p.by === 'tts' && ko(p))) way = cover(false);
+  const rough = way => way.some(p => p.by === 'tts' && ko(p));
+  let way = cover(true); if (rough(way)) { way = cover(true, whole.map(bare).filter(p => p.t).map(full)); if (!way.length || rough(way)) way = cover(false); }
   // 기기 음성도 마디마다 끊지 않고 이어서 읽는다
   for (const p of way) { const last = out.at(-1); if (last?.by === 'tts' && p.by === 'tts' && last.lang === p.lang && !last.slow && !p.slow) last.t += ` ${p.t}`; else out.push({...p}); }
   return out;

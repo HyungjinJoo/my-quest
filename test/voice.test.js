@@ -95,3 +95,17 @@ test('한 번 말하는 동안 목소리가 바뀌지 않고, 이어 읽은 소�
   assert.deepEqual(way([slow, slow, '찾아봐.']), ['clip:가.', 'clip:가.', 'file:찾아봐.']); // 직접 녹음한 마디가 있으면 그것이 먼저다
   delete globalThis.fetch; await setup(); reset();
 });
+
+test('이름이 든 말은 이름이 든 녹음이 없으면 부르는 말을 빼고 만들어 둔 목소리로 들려준다', async () => {
+  globalThis.fetch = async () => ({json: async () => ({'어디로 갈까?': 'a', '해냈어!': 'b', '받았어!': 'c', '해냈어! 받았어!': 'd', '안녕!': 'e'})});
+  const {setup, plan, setCaller} = await import('../js/voice.js'); await setup(); reset(); setClips(new Map()); setCaller(() => '민준아');
+  const way = p => plan(p).map(x => `${x.by}:${x.t}`);
+  assert.deepEqual(way(['민준아!', '어디로 갈까?']), ['file:어디로 갈까?']);
+  assert.deepEqual(way(['민준아, 해냈어!', '받았어!']), ['file:해냈어! 받았어!']);
+  assert.deepEqual(way(['민준아!', '없는 말.']), ['tts:민준아! 없는 말.']); // 어차피 기기 음성이면 이름도 부른다
+  assert.deepEqual(way({t: '민준아, 안녕!', named: true}), ['tts:민준아, 안녕!']); // 이름을 들어 보는 단추
+  assert.deepEqual(way('민준아!'), ['tts:민준아!']);
+  setClips(new Map([['민준아! 어디로 갈까?', clip()]]));
+  assert.deepEqual(way(['민준아!', '어디로 갈까?']), ['clip:민준아! 어디로 갈까?']);
+  setCaller(() => ''); delete globalThis.fetch; await setup(); reset();
+});
