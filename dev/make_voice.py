@@ -154,7 +154,8 @@ if __name__ == '__main__':
     left = lambda: sorted((l for l in lines if (d := done.get(name(l))) is None or not passed(d) and d['tries'] < o.tries or passed(d) and not (HOME / name(l)).exists()), key=lambda l: (min(done.get(name(l), {}).get('tries', 0), 1), l.get('pack', 2), done.get(name(l), {}).get('tries', 0), len(want(l))))
     for l in lines: # 견주는 방법을 고쳤으면 만들어 둔 것도 다시 견준다
         if (d := done.get(name(l))) and d['got'] and (HOME / name(l)).exists() and d['sec']: d['score'] = max(d['score'], round(score(want(l), d['got']), 2))
-    began = time.time()
+    book = ROOT / 'data' / 'voice.json'; strong = {} if o.pack or not book.exists() else {t: f for t, f in json.loads(book.read_text()).items() if Path(f).name.startswith('L')} # make_letters.py 로 만든 글자 소리는 그대로 둔다
+    lines = [l for l in lines if l['t'] not in strong]; began = time.time()
     if left():
         torch.set_num_threads(o.threads); tts = Qwen3TTSModel.from_pretrained(o.model, device_map='cpu', dtype=torch.float32); quicken(tts, o.batch); asr = WhisperModel('small', compute_type='int8', cpu_threads=1, num_workers=o.threads); listen = ThreadPoolExecutor(o.threads)
         def hear(job): return '' if job[0] is None else ''.join(s.text for s in asr.transcribe(job[0], language=job[1], beam_size=1, temperature=0, without_timestamps=True, max_new_tokens=80)[0]).strip()
@@ -186,7 +187,7 @@ if __name__ == '__main__':
     if o.pack:
         Path(o.pack).write_text(json.dumps({'v': 1, 'kind': 'family-voice', 'made': True, 'clips': [{'t': t, 'type': 'audio/mpeg', 'data': base64.b64encode((HOME / f).read_bytes()).decode()} for t, f in ok.items()]}, ensure_ascii=False))
     else:
-        (ROOT / 'data' / 'voice.json').write_text(json.dumps({t: f'voice/{f}' for t, f in ok.items()}, ensure_ascii=False, separators=(',', ':')) + '\n')
+        book.write_text(json.dumps({t: f'voice/{f}' for t, f in ok.items()} | strong, ensure_ascii=False, separators=(',', ':')) + '\n')
         for f in HOME.rglob('*.mp3'):
-            if str(f.relative_to(HOME)) not in ok.values(): f.unlink()
+            if str(f.relative_to(HOME)) not in ok.values() and f'voice/{f.relative_to(HOME)}' not in strong.values(): f.unlink()
     print('넣은 말', len(ok), '확인 못 한 말', [(d['t'], d['got'], d['score']) for l in lines if (d := done.get(name(l))) and l['t'] not in ok])

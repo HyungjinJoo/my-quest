@@ -183,15 +183,21 @@ export function makeGames(board, {say, cheer}) {
     // 그림을 움직여 모으거나 덜어 낸 뒤 개수를 고른다. 맞히면 식을 보여준다
     async math(q) {
       const plus = q.op === '+', thing = `<button class="thing">${face(q.thing)}</button>`;
-      board.innerHTML = `<div class="math ${Math.max(q.a, q.a * plus + q.b) <= 5 ? 'few' : ''}"><div class="plate main">${thing.repeat(q.a)}</div><div class="plate side ${plus ? '' : 'give'}">${plus ? thing.repeat(q.b) : ''}</div></div><div class="opts"></div>`;
-      const main = board.querySelector('.main'), side = board.querySelector('.side'), from = plus ? side : main, to = plus ? main : side;
+      board.innerHTML = `<div class="math ${plus ? 'sum' : ''} ${Math.max(q.a, q.a * plus + q.b) <= 5 ? 'few' : ''}"><div class="plate main">${thing.repeat(q.a)}</div><div class="plate side ${plus ? '' : 'give'}">${plus ? thing.repeat(q.b) : ''}</div></div><div class="opts"></div>`;
+      const main = board.querySelector('.main'), side = board.querySelector('.side');
       start(q);
       await new Promise(moved => {
-        let left = q.b;
-        const move = el => { if (!left || el.parentElement !== from) return; to.append(el); fly(el); voice.effect('drop', q.b - left); if (--left) return; voice.effect('full'); board.querySelectorAll('.thing').forEach(t => { t.disabled = true; }); moved(); };
-        from.querySelectorAll('.thing').forEach(el => draggable(el, () => [to], move, move, voice.effect));
+        // 모을 때는 왼쪽, 오른쪽 어느 쪽으로 모아도 된다. 덜어 낼 때는 준 것을 도로 가져올 수도 있다
+        const over = () => plus ? !main.children.length || !side.children.length : side.children.length === q.b;
+        const move = (el, to) => {
+          if (el.disabled || el.parentElement === to) return;
+          to.append(el); fly(el); if (!plus && to === main) return voice.effect('back');
+          voice.effect('drop', Math.max(0, to.children.length - 1 - (!plus ? 0 : to === main ? q.a : q.b)));
+          if (!over()) return; voice.effect('full'); board.querySelectorAll('.thing').forEach(t => { t.disabled = true; }); moved();
+        };
+        board.querySelectorAll('.thing').forEach(el => draggable(el, () => [main, side], move, el => move(el, el.parentElement === main ? side : main), voice.effect));
       });
-      if (plus) side.classList.add('empty');
+      if (plus) (main.children.length ? side : main).classList.add('empty');
       say(q.ask);
       const ok = await choose(board.querySelector('.opts'), q.options.map(String), String(q.answer), {say: q.ask});
       board.querySelector('.opts').innerHTML = `<div class="show pop"><span class="word">${q.a} ${plus ? '+' : '−'} ${q.b} = ${q.answer}</span></div>`;

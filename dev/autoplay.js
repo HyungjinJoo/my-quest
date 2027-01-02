@@ -26,7 +26,7 @@ export function step() {
   else if (k === 'merge' || k === 'order') { const l = [...b.querySelectorAll('.opt:not(.gone)')]; if (l.length) tap(l[Math.floor(Math.random() * l.length)]); }
   else if (k === 'sort') { const l = [...b.querySelectorAll('.opt:not(.gone)')], bins = b.querySelectorAll('.bin'); if (l.length) { tap(l[0]); bins[Math.floor(Math.random() * 2)].click(); } }
   else if (k === 'count') { const ok = b.querySelector('.ok'); if (ok.disabled) return; const n = NUM[$('talk').textContent.match(/(\S+) 개를 바구니/)?.[1]], basket = b.querySelector('.basket'); if (!n) return; while (basket.children.length < n) tap(b.querySelector('.pile .thing')); ok.click(); }
-  else if (k === 'math') { const t = [...b.querySelectorAll(b.querySelector('.give') ? '.main .thing' : '.side .thing')].filter(x => !x.disabled); if (t.length) tap(t[0]); else guess(); }
+  else if (k === 'math') { const t = [...b.querySelectorAll(b.querySelector('.give') ? '.main .thing' : Math.random() < .2 ? '.main .thing' : '.side .thing')].filter(x => !x.disabled); if (t.length) tap(t[0]); else guess(); }
   else guess();
 }
 // 퀘스트를 count 번 진행한다. 그날 할 과목이 없으면 다음 날로 넘긴다. only 를 주면 그 과목만 한다. stop(kind) 가 참이면 그 화면에서 멈춘다

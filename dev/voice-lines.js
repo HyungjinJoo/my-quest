@@ -13,7 +13,7 @@ const one = parts => { const t = parts.map(p => p.t).join(' '), old = out.get(t)
 // 마디 하나하나와, 영어가 끼지 않고 이어지는 한국어 마디를 붙인 것
 function add(say) {
   const parts = [say].flat().filter(Boolean).map(p => typeof p === 'string' ? {t: p} : p); let run = [];
-  for (const p of [...parts, null]) { if (p && !p.lang) { run.push(p); continue; } if (run.length > 1 && !run.every(q => q.slow && q.t.length < 3)) one(run); run = []; }
+  for (const p of [...parts, null]) { if (p && !p.lang && !(p.slow && p.t.length < 3)) { run.push(p); continue; } if (run.length > 1) one(run); run = []; } // 글자 하나는 힘 있게 따로 만든 소리를 쓰려고 잇지 않는다
   parts.forEach(p => one([p]));
 }
 const data = joinMonths(Array.from({length: PACKS}, (_, i) => JSON.parse(readFileSync(new URL(`../data/month${i + 1}.json`, import.meta.url)))));
