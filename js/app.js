@@ -26,6 +26,8 @@ function open(subject) { const feast = feastNow(subject); R.matchRooms(state, su
 let replays = 0;
 function enter(s) { session = (R.canPlay(state, s, R.dayKey()) ? open : openAgain)(s); show('map'); }
 function openAgain(subject) { const r = R.replayOf(state, subject); return {...buildSession(data, r.state, subject, r.feast, ++replays), again: true, did: []}; }
+// 아이가 누르는 '다음 진도'
+function goNext(s) { R.openNext(state, s, R.dayKey()); save(state); enter(s); }
 // 저장에 실패하면 화면 맨 위에 알리고, 다시 저장되면 지운다
 let unsaved = false;
 function warn(on) { unsaved = on; $('unsaved').hidden = !on; document.body.classList.toggle('unsaved', on); }
@@ -114,7 +116,7 @@ const VIEW = {
     $('me').innerHTML = drawHero(hero(), state.wear); $('me').classList.toggle('sleepy', !open.length);
     $('lv').textContent = `레벨 ${state.done + 1}`; $('bag').hidden = !state.done; $('grown').classList.toggle('due', !link);
     $('gates').innerHTML = Object.entries(PLACE).map(([s, p]) => { const can = open.includes(s);
-      return `<button class="gate ${s === calling ? 'calling' : can ? '' : 'over'}" data-s="${s}" aria-label="${p.name}${can ? '' : ', 오늘은 끝. 한 번 더 하기'}">${goblin(s, can ? 0 : 1)}<span class="sign">${p.sign}</span><span class="nth">${can ? `${feastNow(s) ? state.quests[s].done + 1 : R.learned(state, s) + 1}번째 모험` : '⭐ 한 번 더!'}</span></button>`; }).join('');
+      return `<div class="way"><button class="gate ${s === calling ? 'calling' : can ? '' : 'over'}" data-s="${s}" aria-label="${p.name}${can ? '' : ', 오늘은 끝. 한 번 더 하기'}">${goblin(s, can ? 0 : 1)}<span class="sign">${p.sign}</span><span class="nth">${can ? `${feastNow(s) ? state.quests[s].done + 1 : R.learned(state, s) + 1}번째 모험` : '⭐ 한 번 더!'}</span></button>${R.canNext(state, s, today) ? `<button class="next" data-next="${s}" aria-label="${p.name} 다음 진도">다음 진도 ▶</button>` : ''}</div>`; }).join('');
     const task = R.homeNext(state); $('house').hidden = !R.homeOpen(state) && !R.homeCount(state); $('house').classList.toggle('wait', !!task);
     $('house').innerHTML = `${homeHouse(R.homeCount(state))}<span class="sign">집</span>`; $('house').setAttribute('aria-label', task ? '집에서 하는 모험' : '우리 집');
     const hi = birthday ? `${me()}, 생일 축하해!` : `${me()}!`;
@@ -153,7 +155,7 @@ const VIEW = {
     say([`${me()}, 해냈어!`, n % 4 === 0 ? '이 집 창문이 모두 환해졌어!' : '우리 집 창문에 불이 켜졌어!']);
   },
   clear() {
-    save(state);
+    save(state); $('onward').hidden = !R.canNext(state, session.subject, R.dayKey());
     const g = won && newGear();
     $('won').innerHTML = ''; redraw($('won'), drawHero(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
     say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
@@ -264,7 +266,8 @@ $('ring').onclick = e => {
   redraw($('big'), drawHero(a, state.wear)); $('with').hidden = false; say(`${a.cry} 나는 ${R.josa(a.n, '이야', '야')}.`);
 };
 $('with').onclick = () => { if ($('with').dataset.i) state.hero = +$('with').dataset.i; save(state); show('town'); };
-$('gates').onclick = e => { const b = e.target.closest('.gate'); if (b) enter(b.dataset.s); };
+$('gates').onclick = e => { const b = e.target.closest('.gate'); if (b) return enter(b.dataset.s); const next = e.target.closest('.next'); if (next) goNext(next.dataset.next); };
+$('onward').onclick = () => goNext(session.subject);
 $('bag').onclick = () => show('closet');
 $('change').onclick = () => show('choose');
 $('gears').onclick = e => {

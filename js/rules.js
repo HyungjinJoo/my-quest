@@ -77,6 +77,11 @@ export function setProgress(state, subject, week, slot, today) {
   for (const a of SUBJECTS[subject]) state.weeks[a] = week;
 }
 
+// 오늘 마친 과목에서 다음 진도로 넘어갈 수 있는지. 한 회차를 마쳐야 나오므로 건너뛰는 내용이 없다. 배울 새 내용이 없는 잔치 때는 넘어가지 않는다
+export const canNext = (state, subject, today) => !canPlay(state, subject, today) && !isFeast(state, subject, today);
+// 다음 회차를 오늘 바로 할 수 있게 연다. 장비와 레벨은 그대로 하루에 한 번만 오른다
+export function openNext(state, subject, today) { if (canNext(state, subject, today)) state.quests[subject].last = ''; }
+
 // 집에서 하는 모험: 처음 넷은 숫자 동굴에서 한 주(5회차)를 마칠 때마다, 다음부터는 묶음마다 첫 주를 마치면 하나씩, 마지막은 모두 마치면 열린다
 export const HOMES = 16;
 const homeNeed = i => i <= 4 ? i * 5 : i === HOMES ? TOTAL : (i - 3) * MONTH + 5;

@@ -93,6 +93,11 @@ test('부모가 고른 주차와 모험부터 배우고, 오늘 마친 과목도
   R.finishSession(s, 'num', day, false); assert.equal(s.weeks.num, 21); assert.ok(R.isFeast(s, 'num', day)); assert.ok(!R.isFeast(s, 'num', '2028-01-01')); assert.equal(R.canPlay(s, 'num', day), false);
   assert.equal(s.done, days); assert.equal(R.replayOf(s, 'num').state.weeks.num, 20); // 장비는 하루에 하나, 다시 하면 고른 모험이 나온다
 });
+test('한 회차를 마치면 같은 날 다음 진도로 하나씩 넘어가고, 잔치 때는 넘어가지 않는다', () => {
+  const day = '2027-01-05', s = R.newState(); assert.equal(R.canNext(s, 'han', day), false); R.openNext(s, 'han', day); assert.equal(R.learned(s, 'han'), 0); // 아직 안 마쳤으면 건너뛸 수 없다
+  for (let i = 1; i <= 40; i++) { R.finishSession(s, 'han', day, false); assert.equal(R.learned(s, 'han'), i); assert.equal(R.canNext(s, 'han', day), i < 40); R.openNext(s, 'han', day); R.openNext(s, 'han', day); assert.equal(R.learned(s, 'han'), i); assert.equal(R.canPlay(s, 'han', day), i < 40); }
+  assert.equal(s.done, 1); assert.equal(s.weeks.han, 9); // 레벨은 하루에 한 번
+});
 test('진도를 여러 번 앞뒤로 바꿔도 회차가 끝없이 늘지 않는다', () => {
   const s = R.newState(); for (let i = 0; i < 100; i++) { R.setProgress(s, 'eng', 52, 5, 'd'); R.setProgress(s, 'eng', 1, 1, 'd'); }
   assert.equal(s.quests.eng.done, 259); assert.equal(R.learned(s, 'eng'), 0);
