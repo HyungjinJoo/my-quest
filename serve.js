@@ -3,7 +3,7 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {join, extname, normalize} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const root = fileURLToPath(new URL('.', import.meta.url)), type = {'.html':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.webmanifest':'application/manifest+json', '.png':'image/png', '.mp3':'audio/mpeg'};
+const root = fileURLToPath(new URL('.', import.meta.url)), type = {'.html':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.webmanifest':'application/manifest+json', '.png':'image/png', '.webp':'image/webp', '.mp3':'audio/mpeg'};
 createServer(async (q, r) => {
   let p = decodeURIComponent(new URL(q.url, 'http://x').pathname); if (p.endsWith('/')) p += 'index.html';
   const f = normalize(join(root, p));

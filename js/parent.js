@@ -7,6 +7,7 @@ import {phrases, loadClips, saveClips, removeClip, removeAll, pack, unpack} from
 import {koDay, sendMemo} from './memo.js';
 import * as voice from './voice.js';
 import {ANIMALS, drawHero, setFace} from './art.js';
+import {isSolid} from './solid.js';
 import {START, ZOOM, fit, square, shrink, cut, loadPhoto, savePhoto, removePhoto, setIcon} from './photo.js';
 
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -121,7 +122,7 @@ function photoCard(card, state) {
   }
   // 끌고 키우는 대로 왼쪽 사진과 오른쪽 영웅을 함께 바꾼다
   function fitting() {
-    const box = $('.ph-crop'), img = box.querySelector('img'), ring = box.querySelector('i'), small = $('.ph-hero image'), size = $('#h-size'); let from = null;
+    const box = $('.ph-crop'), img = box.querySelector('img'), ring = box.querySelector('i'), small = $('.ph-hero image.face'), size = $('#h-size'); let from = null;
     const scale = () => ring.offsetWidth / square(view, now.w, now.h).size;
     function place() {
       view = fit(view, now.w, now.h); const s = square(view, now.w, now.h), k = scale(), edge = (box.clientWidth - ring.offsetWidth) / 2, r = 144 / s.size;
@@ -191,7 +192,7 @@ export function stepView(card, state, data, {change, close, start}) {
   }; });
 }
 
-export function parentView(root, state, data, {change, close, hello, check, help, unsaved, online}) {
+export function parentView(root, state, data, {change, close, hello, check, help, unsaved, online, look}) {
   const themes = data.weeks.map(w => w.theme), quests = Object.entries(state.quests);
   const homeWeek = homeNext(state) ?? homeOpen(state), home = homeWeek ? data.homes[homeWeek - 1] : null; // 지금 할 집 모험. 다 했으면 마지막에 한 것
   const weeksDone = Math.min(data.weeks.length, Math.floor(Math.max(...quests.map(([k]) => learned(state, k))) / 5)), text = data.weeks[weeksDone - 1]?.home, play = typeof text === 'string' ? text : null; // 집 모험이 없는 5~8주차에는 가장 앞선 과목이 마친 주의 놀이 글을 보여 준다
@@ -217,16 +218,18 @@ export function parentView(root, state, data, {change, close, hello, check, help
   <section class="card"><h2>아이 정보</h2><form id="p-info"><label for="p-name">부르는 이름 <input id="p-name" maxlength="10" autocomplete="off" required value="${esc(state.name)}"></label><label for="p-birth">생일 <input id="p-birth" type="date" value="${esc(state.birth)}"></label><button class="small">저장하고 들어 보기</button></form><p id="p-info-msg" role="status"></p></section>
   <section class="card"><h2>소리 확인</h2><p>누르면 “딩동” 소리와 아이 이름이 차례로 들려야 해요.</p><button class="small" id="p-sound">소리 들어 보기</button><p id="p-heard" role="status"></p></section>
   <section class="card" id="p-photo"></section>
+  <section class="card"><h2>그림 모양</h2><p>캐릭터와 배경을 어떤 그림으로 볼지 골라요. 학습 기록은 그대로예요.</p><div class="row"><button class="small look-pick" data-look="1" aria-pressed="${isSolid()}">입체 그림</button><button class="small look-pick" data-look="" aria-pressed="${!isSolid()}">예전 그림</button></div></section>
   <section class="card" id="p-family"></section>
   <section class="card"><h2>기록 파일</h2><p>기록을 파일로도 남겨 둘 수 있어요. 실수로 지웠을 때 되살리는 비상용이에요.</p><div class="row"><button class="small" data-out>내보내기</button><label class="small file" for="p-in">가져오기<input id="p-in" type="file" accept="application/json,.json"></label><button class="small danger press" id="p-del"><span>모두 지우기</span></button></div><p id="p-msg" role="status"></p></section>`;
   const $ = id => root.querySelector('#' + id), msg = t => { $('p-msg').textContent = t; };
   mic?.stop(); mic = null; const redrawFamily = familyCard($('p-family'), () => state.name);
+  root.querySelectorAll('.look-pick').forEach(b => { b.onclick = () => { look(!!b.dataset.look); root.querySelectorAll('.look-pick').forEach(o => o.setAttribute('aria-pressed', o === b)); photoCard($('p-photo'), state); }; });
   photoCard($('p-photo'), state); onlineCard($('p-online'), state, online);
   $('p-close').onclick = () => { mic?.stop(); close(); };
   $('p-help').onclick = () => { mic?.stop(); help(); };
   root.querySelectorAll('select[data-a]').forEach(s => { s.onchange = () => { state.weeks[s.dataset.a] = +s.value; change(state); }; });
   root.querySelectorAll('[data-shift]').forEach(b => { b.onclick = () => {
-    const by = +b.dataset.shift; state.shift = by ? state.shift + by : 0; change(state); parentView(root, state, data, {change, close, hello, check, help, unsaved, online});
+    const by = +b.dataset.shift; state.shift = by ? state.shift + by : 0; change(state); parentView(root, state, data, {change, close, hello, check, help, unsaved, online, look});
     const now = openPacks(state, dayKey()); root.querySelector('#p-shift').textContent = now !== packs ? now > packs ? `묶음 ${now}이 열렸어요.`.replace(/([2459])이/, '$1가') : '열렸던 묶음을 닫고 더 다져요. 기록은 그대로예요.' : '날짜를 바꿨어요.'; root.querySelector('[data-shift]').closest('.card').scrollIntoView({block: 'center'});
   }; });
   $('p-info').onsubmit = async e => {
@@ -251,7 +254,7 @@ export function parentView(root, state, data, {change, close, hello, check, help
     const file = e.target.files[0]; if (!file) return;
     const next = await readFile(file); e.target.value = '';
     if (!next) return msg('이 앱에서 내보낸 기록 파일이 아니에요. 지금 기록은 그대로예요.');
-    await online.imported(next); parentView(root, next, data, {change, close, hello, check, help, unsaved, online}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
+    await online.imported(next); parentView(root, next, data, {change, close, hello, check, help, unsaved, online, look}); root.querySelector('#p-msg').textContent = '기록을 가져왔어요.';
   };
   holdFor($('p-del'), async () => { if (!await online.erase()) msg('인터넷 저장소의 기록을 지우지 못했어요. 인터넷에 연결한 뒤 다시 눌러 주세요. 아직 아무것도 지우지 않았어요.'); },
     () => msg('3초 동안 꾹 누르면 이름과 학습 기록이 이 기기와 인터넷 저장소에서 모두 사라져요. 되돌릴 수 없어요. 영웅 얼굴 사진과 가족 목소리는 위에서 따로 지울 수 있어요.'));

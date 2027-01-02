@@ -1,4 +1,5 @@
 // 캐릭터, 장비, 배경. 모두 코드로 그린 SVG 다.
+import {isSolid, hero3d, gear3d, goblin3d, house3d, scene3d, ROAD} from './solid.js'; // 입체 그림을 켜면 아래 선 그림 대신 쓴다
 const INK = '#33244d';
 /* ---------- 그림 도구 ---------- */
 const el = (x, y, rx, ry, f, m = '') => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}" ${m}/>`;
@@ -110,20 +111,21 @@ for (let i = 0; i < 20; i++) for (const slot of ['cape', 'hat', 'hand', 'badge']
 }
 export const gear = id => GEAR.find(g => g.id === id);
 // 장비 목록에 보여줄 작은 그림
-export const gearIcon = g => `<svg viewBox="${{hat:'40 -72 220 170', cape:'30 196 240 136', badge:'118 198 64 64', hand:'160 100 120 210'}[g.slot]}" aria-hidden="true">${g.art}</svg>`;
+export const gearIcon = g => isSolid() ? gear3d(g.id) : `<svg viewBox="${{hat:'40 -72 220 170', cape:'30 196 240 136', badge:'118 198 64 64', hand:'160 100 120 210'}[g.slot]}" aria-hidden="true">${g.art}</svg>`;
 
 // 아이 얼굴 사진. 동물 모자를 쓴 것처럼 귀와 털은 남기고 머리 가운데에 동그랗게 넣는다
 let photo = '';
 export const setFace = src => { photo = src || ''; };
 function faceIn(a, src) {
   const id = 'p' + uid++, [rim, def] = soft(['#ffffff','#fff6e6','#f0cfa8']);
-  return `<defs>${def}<clipPath id="${id}"><circle cx="150" cy="134" r="72"/></clipPath></defs>${el(150,138,85,85,INK,'opacity=".16"')}${el(150,134,83,83,rim)}<image href="${src}" x="78" y="62" width="144" height="144" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/><circle cx="150" cy="134" r="72" fill="none" stroke="${a.c}" stroke-width="5"/>`;
+  return `<defs>${def}<clipPath id="${id}"><circle cx="150" cy="134" r="72"/></clipPath></defs>${el(150,138,85,85,INK,'opacity=".16"')}${el(150,134,83,83,rim)}<image class="face" href="${src}" x="78" y="62" width="144" height="144" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/><circle cx="150" cy="134" r="72" fill="none" stroke="${a.c}" stroke-width="5"/>`;
 }
 // 아이가 고른 영웅. 사진이 있으면 아이 얼굴로 그린다
 export const drawHero = (a, wear, src = photo) => draw(a, wear, src);
 
 // 몸은 모두 같아서 장비를 어느 동물에게나 입힐 수 있다. wear = {hat, cape, hand, badge}
 export function draw(a, wear = {}, src = '') {
+  if (isSolid()) return hero3d(a === CAT ? 12 : ANIMALS.indexOf(a), wear, src);
   const [f, def] = soft(a.k), [w, wdef] = a.wool ? soft(['#fff','#fffaf6','#ecd9d2']) : [f, ''];
   const put = slot => wear[slot] ? gear(wear[slot])?.art ?? '' : '';
   return `<svg viewBox="-10 -72 320 406" aria-hidden="true"><defs>${def}${wdef}</defs>${el(150,321,86,12,'#1f5e55','opacity=".28"')}
@@ -138,6 +140,7 @@ export function draw(a, wear = {}, src = '') {
 /* ---------- 도깨비: 맞힐 때마다 mood 가 0 → 1 로 풀리고, 1 이면 친구 ---------- */
 export const GOBLINS = {han:['#ffd9b0','#ffa04d','#e8702a'], num:['#e0ccff','#ab87f7','#7450cf'], think:['#bdf3ff','#4ec9e6','#1f93bd'], eng:['#ffd0e0','#ff86ae','#dd4f82'], story:['#d8f7b0','#9bd84e','#5fa62c'], say:['#fff0a8','#ffd23f','#e0a015'], boss:['#ffc2c2','#f7605f','#b92f45']};
 export function goblin(key, mood = 0) {
+  if (isSolid()) return goblin3d(key, mood);
   const [f, def] = soft(GOBLINS[key]), happy = mood >= 1, soften = Math.round(mood * 14);
   return `<svg class="who" viewBox="-20 -66 340 396" aria-hidden="true"><defs>${def}</defs>${el(150,314,110,14,'#1f5e55','opacity=".28"')}
   ${both(pa('M96 58C70 34 72 0 90-26C110-14 128 16 130 48Z','#ffd24a') + el(106,306,30,17,f) + pa('M44 132L-4 104Q0 160 44 170Z',f))}
@@ -199,7 +202,7 @@ const house = (x, y, z, c) => `<g transform="translate(${x} ${y}) scale(${z})">$
 // 집 모험을 하나 마칠 때마다 창문이 하나씩 켜진다. done = 마친 집 모험 수
 const ROOF = ['#ff7043','#4f8dff','#3cc47c','#a06bff'];
 // 네 개를 켤 때마다 지붕 색이 다른 다음 집으로 넘어간다
-export const homeHouse = done => { const lit = done ? (done - 1) % 4 + 1 : 0, roof = ROOF[Math.floor(Math.max(0, done - 1) / 4) % 4]; return `<svg viewBox="0 0 200 200" aria-hidden="true">${el(100,188,70,9,'#1f5e55','opacity=".28"')}${pa('M44 186Q36 120 46 84H154Q164 120 156 186Z','#fff4e2')}${pa('M8 92C14 28 54 6 100 6S186 28 192 92Q100 112 8 92Z',roof)}${el(62,56,16,12,'#fff')}${el(120,36,17,12,'#fff')}${el(152,70,11,8,'#fff')}
+export const homeHouse = done => { if (isSolid()) return house3d(done); const lit = done ? (done - 1) % 4 + 1 : 0, roof = ROOF[Math.floor(Math.max(0, done - 1) / 4) % 4]; return `<svg viewBox="0 0 200 200" aria-hidden="true">${el(100,188,70,9,'#1f5e55','opacity=".28"')}${pa('M44 186Q36 120 46 84H154Q164 120 156 186Z','#fff4e2')}${pa('M8 92C14 28 54 6 100 6S186 28 192 92Q100 112 8 92Z',roof)}${el(62,56,16,12,'#fff')}${el(120,36,17,12,'#fff')}${el(152,70,11,8,'#fff')}
   ${[[60,112],[110,112],[60,148],[110,148]].map(([x, y], i) => (i < lit ? `<rect x="${x - 5}" y="${y - 5}" width="40" height="38" rx="12" fill="#ffe066" opacity=".45"/>` : '') + `<rect x="${x}" y="${y}" width="30" height="28" rx="8" fill="${i < lit ? '#ffd24a' : '#b9c7e6'}"/>`).join('')}</svg>`; };
 const at = (x, y, z, s) => `<g transform="translate(${x} ${y}) scale(${z})">${s}</g>`;
 const shade = el(0,0,40,8,'#1f3a5e','opacity=".18"');
@@ -217,6 +220,7 @@ const PLACES = [
 const castle = () => pa('M470 330V170H510V210H560V120H640V210H690V170H730V330Z','#c9b8ff') + [[490,170,30],[600,120,52],[710,170,30]].map(([x, y, r]) => pa(`M${x - r} ${y}L${x} ${y - r * 2}L${x + r} ${y}Z`,'#ff8fb4')).join('') + pa('M576 330V280a24 24 0 0 1 48 0V330Z','#7d63d6') + el(600,170,14,18,'#fff3b0');
 // kind: sky(무지개), town(마을), map(던전 지도), room(놀이 방)
 export function scene(kind, week = 1) {
+  if (isSolid()) return scene3d(kind, week);
   const inside = kind === 'map' || kind === 'room', P = PLACES[inside ? week - 1 : 0], top = inside ? 300 : 580;
   const arcs = ['#ff8fae','#ffc25c','#fff08a','#8fe6a8','#8ac6ff'].map((c, i) => `<circle cx="600" cy="720" r="${560 - i * 30}" fill="none" stroke="${c}" stroke-width="31" opacity=".75"/>`).join('');
   const spots = [[70,390,.7],[330,350,.6],[770,360,.65],[1130,370,.7],[70,770,1],[640,775,.9],[1120,785,1.1]];
@@ -225,4 +229,5 @@ export function scene(kind, week = 1) {
     ${pa(`M0 ${top + 10}Q330 ${top - 60} 680 ${top}T1200 ${top - 20}V830H0Z`,'url(#t2)')}${kind === 'town' ? house(470,622,.85,'#ff7043') + house(660,612,.7,'#4fb4ff') + house(1010,622,1,'#ffb300') : ''}
     ${pa('M0 700Q400 620 780 690T1200 670V830H0Z','url(#t3)')}${inside ? spots.map(([x, y, z], i) => at(x, y, z, P.deco[i % 3])).join('') : petals(70,775,'#ff7fa6') + petals(450,785,'#ffd24a') + petals(1040,770,'#ff7fa6')}`;
 }
-export const pathColor = week => PLACES[week - 1].path;
+export const pathColor = week => isSolid() ? ROAD[week - 1][0] : PLACES[week - 1].path;
+export const pathSide = week => ROAD[week - 1][1];

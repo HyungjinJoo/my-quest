@@ -1,6 +1,7 @@
 // 화면 흐름: 시작 → (처음이면 이름, 영웅) → 마을에서 과목 고르기 → 던전 지도 → 놀이 → 클리어
 // 마을의 집을 누르면: 집에서 하는 모험(home) → 창문에 불 켜기(lit)
-import {ANIMALS, CAT, GEAR, draw, drawHero, setFace, goblin, gear, gearIcon, scene, pathColor, homeHouse} from './art.js';
+import {ANIMALS, CAT, GEAR, draw, drawHero, setFace, goblin, gear, gearIcon, scene, pathColor, pathSide, homeHouse} from './art.js';
+import {setSolid, wantsSolid, chooseLook, isSolid, preload} from './solid.js';
 import * as R from './rules.js';
 import {buildSession, joinMonths, PLACE} from './lesson.js';
 import {load, save as write, canSave, loadLink, saveLink, erase} from './store.js';
@@ -16,7 +17,7 @@ import {loadPhoto, setIcon} from './photo.js';
 
 const $ = id => document.getElementById(id);
 const pause = ms => new Promise(r => setTimeout(r, ms));
-const redraw = (el, html, cls = 'hop') => { el.innerHTML = html; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
+const hop = (el, cls = 'hop') => { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }, redraw = (el, html, cls) => { el.innerHTML = html; hop(el, cls); };
 let state = load(), data, session, won = false, screen = '', visit = 0;
 const feastNow = s => R.isFeast(state, s, R.dayKey());
 // 오늘 할 회차를 만든다. 다음 묶음이 열리기 전이면 잔치(복습)다
@@ -132,7 +133,7 @@ const VIEW = {
   },
   map() {
     if (!session.again) session = open(session.subject);
-    $('road').setAttribute('stroke', pathColor(session.place.ground)); drawRooms();
+    $('road').setAttribute('stroke', pathColor(session.place.ground)); $('road-side').setAttribute('stroke', pathSide(session.place.ground)); drawRooms();
     const at = nextRoom(), warm = session.warm.length && !did().includes('warm');
     if (warm) say([`${me()}, 친구 도깨비가 길에서 기다리고 있어!`, '반짝이는 친구를 눌러 봐.']);
     else if (at === 0 && session.again) say([`${me()}, 또 왔구나!`, '한 번 더 놀자! 반짝이는 도깨비를 눌러 봐!']);
@@ -157,7 +158,7 @@ const VIEW = {
     $('won').innerHTML = ''; redraw($('won'), drawHero(hero(), state.wear)); voice.chime([523, 659, 784, 1047]);
     say([`${me()}, 해냈어!`, g ? `${R.josa(g.name, '을', '를')} 받았어!` : '오늘도 정말 멋진 모험이었어!']);
   },
-  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak({t: `${R.call(name)}, 안녕!`, named: true}), check: () => voice.check({t: `${me()}, 안녕!`, named: true}), help: () => help('parent'), unsaved: () => unsaved, online}); },
+  parent() { parentView($('parent'), state, data, {change: keep, close: () => show('town'), hello: name => voice.speak({t: `${R.call(name)}, 안녕!`, named: true}), check: () => voice.check({t: `${me()}, 안녕!`, named: true}), help: () => help('parent'), unsaved: () => unsaved, online, look: v => { chooseLook(v); paint(); }}); },
   help() { helpView($('help'), () => show(helpFrom)); }
 };
 let helpFrom = 'open'; // 사용 방법을 닫으면 돌아갈 화면
@@ -199,7 +200,7 @@ const game = makeGames($('board'), {say, async cheer(q) {
 async function playRoom(i) {
   const warm = i < 0, room = warm ? {key: session.subject, questions: session.warm} : session.rooms[i], mine = (show('room'), visit), left = () => visit !== mine;
   $('foe').dataset.key = room.key; $('buddy').innerHTML = drawHero(hero(), state.wear);
-  const mood = done => { $('foe').innerHTML = goblin(room.key, warm ? 1 : done / room.questions.length * .99); $('stars').innerHTML = room.questions.map((_, k) => `<i class="${k < done ? 'on' : ''}"></i>`).join(''); };
+  const mood = done => { const pic = goblin(room.key, warm ? 1 : done / room.questions.length * .99); if (!done || !isSolid() || pic !== $('foe').dataset.pic) $('foe').innerHTML = pic; $('foe').dataset.pic = pic; $('stars').innerHTML = room.questions.map((_, k) => `<i class="${k < done ? 'on' : ''}"></i>`).join(''); };
   mood(0);
   if (warm) { await say('친구야, 나 좀 도와줘!'); if (left()) return; }
   if (room.boss) { await say(['내가 바로 대장 도깨비다!', '문제를 다 맞히면 친구가 되어 줄게!']); if (left()) return; }
@@ -214,7 +215,7 @@ async function playRoom(i) {
     else if (q.id && ok !== null) { scored++; if (ok) right++; R.record(state, q.id, q.area, ok, session.n); if (!ok && again.length < 2) again.push(q); }
     // 따라 쓰기만 한 글자도 다음 복습에 나오도록 남긴다. 맞고 틀림은 세지 않는다
     else if (q.id && !q.free && !state.items[q.id]) state.items[q.id] = {area: q.area, step: 0, due: session.n + 1, wrong: 0, last: session.n, mastered: false};
-    save(state); mood(k + 1); redraw($('foe'), $('foe').innerHTML);
+    save(state); mood(k + 1); hop($('foe'));
   }
   if (!warm) for (const q of again) { await say('한 번만 더!'); if (left()) return; await game(q); if (left()) return; }
   // 방 하나에는 한 영역만 있다. 한 문제만으로는 난이도를 바꾸지 않는다
@@ -294,7 +295,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { voi
 addEventListener('online', () => sync());
 
 /* ---------- 시작 ---------- */
-$('cat').innerHTML = draw(CAT); $('openers').innerHTML = [ANIMALS[2], ANIMALS[3], ANIMALS[4]].map(a => draw(a)).join('');
+const paint = () => { $('cat').innerHTML = draw(CAT); $('openers').innerHTML = [ANIMALS[2], ANIMALS[3], ANIMALS[4]].map(a => draw(a)).join(''); };
+setSolid(wantsSolid()); paint();
 $('go').onclick = () => { voice.unlock(); show(!state.name ? 'join' : state.hero === null ? 'choose' : 'town'); };
 warn(!canSave());
 $('how').onclick = () => help('open');
@@ -302,8 +304,12 @@ $('bg').innerHTML = scene('sky'); entitle(); sync();
 try {
   data = joinMonths(await Promise.all(Array.from({length: R.PACKS}, async (_, i) => (await fetch(`data/month${i + 1}.json`)).json()))); await voice.setup();
   // 가족 목소리나 사진을 못 읽거나 늦으면 기계 음성과 동물 얼굴로 시작한다. 늦게라도 읽으면 그때부터 쓴다
-  await Promise.race([Promise.all([loadClips().then(voice.setClips).catch(() => {}), loadPhoto().then(p => { setFace(p?.face); setIcon(p?.face); }).catch(() => {})]), pause(2000)]); $('go').disabled = false; $('go').textContent = '시작!';
+  await Promise.race([Promise.all([loadClips().then(voice.setClips).catch(() => {}), loadPhoto().then(p => { setFace(p?.face); setIcon(p?.face); }).catch(() => {})]), pause(2000)]);
+  // 입체 그림을 못 읽으면(인터넷이 끊겼는데 아직 받아 두지 못했을 때) 이번에는 선 그림으로 연다
+  if (isSolid() && await Promise.race([preload(['bg-sky', 'bg-town', 'a_12', 'a_2', 'a_3', 'a_4', `a_${state.hero ?? 2}`, `a_${state.hero ?? 2}_f`, ...Object.values(state.wear), ...['han', 'num', 'eng'].flatMap(g => [`g_${g}_0`, `g_${g}_1`, `g_${g}_2`])]), pause(8000)]) === false) { setSolid(false); paint(); $('bg').innerHTML = scene('sky'); }
+  $('go').disabled = false; $('go').textContent = '시작!';
 } catch { $('go').textContent = '인터넷을 확인한 뒤 다시 열어 주세요'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* 없어도 앱은 돌아간다 */ });
+setTimeout(() => navigator.serviceWorker?.ready.then(r => r.active.postMessage('그림 받기')), 3000); // 그림을 인터넷 없이도 볼 수 있게 받아 둔다
 navigator.storage?.persist?.();
 setTimeout(voice.download, 4000); // 첫 화면이 다 열린 뒤에 받는다

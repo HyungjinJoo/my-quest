@@ -118,6 +118,11 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .gear[aria-pressed=true]{border-color:var(--pink);background:#fff0f5}
 .gear.none{background:#eef1f7;color:#9aa5bd;font-size:30px}
 
+/* 입체 그림일 때 길에 옆면과 윤기를 준다 */
+#road-side,#road-shine{display:none}
+.solid #road-side{display:block;transform:translateY(1.3px)}
+.solid #road-shine{display:block;stroke:#fff;stroke-width:22;opacity:.28;transform:translateY(-.5px)}
+#parent .look-pick[aria-pressed=true]{background:var(--yellow)}
 #lane{position:absolute;inset:0;width:100%;height:100%}
 .room{position:absolute;transform:translate(-50%,-50%);width:min(26vmin,28vw);background:none;padding:0}
 .room.boss{width:min(35vmin,36vw)}
